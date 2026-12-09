@@ -1,0 +1,46 @@
+# App descartável da Fase 0: provas que precisam de Gravação de Tela (e, para rolar sozinho,
+# Acessibilidade). Gerar e compilar: ./build.sh
+name: ShotportLab
+options:
+  bundleIdPrefix: app.shotport
+  deploymentTarget:
+    macOS: "15.0"
+packages:
+  shotport:
+    path: ../..
+targets:
+  ShotportLab:
+    type: application
+    platform: macOS
+    sources:
+      - path: Lab
+    dependencies:
+      - package: shotport
+        product: Capture
+      - package: shotport
+        product: Recording
+    info:
+      path: Lab/Info.plist
+      properties:
+        CFBundleDisplayName: Shotport Lab
+        CFBundleShortVersionString: "0.0.1"
+        CFBundleVersion: "1"
+        LSMinimumSystemVersion: "15.0"
+        NSMicrophoneUsageDescription: O Shotport Lab grava o microfone para testar a gravação com narração.
+        NSAudioCaptureUsageDescription: O Shotport Lab grava o áudio do sistema para testar a sincronia da gravação.
+    entitlements:
+      path: Lab/Lab.entitlements
+      properties:
+        com.apple.security.device.audio-input: true
+    settings:
+      base:
+        PRODUCT_NAME: Shotport Lab
+        PRODUCT_BUNDLE_IDENTIFIER: app.shotport.lab
+        SWIFT_VERSION: "6.0"
+        ENABLE_HARDENED_RUNTIME: YES
+        # O build.sh reassina com o certificado local (Gravação de Tela sobrevive a rebuilds).
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: "-"
+        DEVELOPMENT_TEAM: ""
+        ENABLE_DEBUG_DYLIB: NO
+        ENABLE_USER_SCRIPT_SANDBOXING: NO

@@ -1,0 +1,10 @@
+.build/
+.swiftpm/
+build/
+build.noindex/
+*.xcodeproj/
+.DS_Store
+dist/
+# Clone do Capso só para estudo (licença e origem em THIRD_PARTY.md)
+reference/
+Phase0/out/
