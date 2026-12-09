@@ -28,6 +28,7 @@ public final class AppController {
     private(set) lazy var recording = RecordingController(capture: capture, prefs: prefs)
     private let mediaPreview = MediaPreviewController()
     private var editors: [EditorWindowController] = []
+    private var studios: [StudioWindowController] = []
     /// Liga a captura (arquivo salvo) ao item do histórico, para o editor atualizar os dois.
     private var historyIDs: [URL: UUID] = [:]
 
@@ -73,6 +74,8 @@ public final class AppController {
         }
         mediaPreview.saveFolder = { [weak self] in self?.prefs.saveFolder ?? FileManager.default.homeDirectoryForCurrentUser }
         mediaPreview.onPresent = { [weak self] w in self?.present(w) }
+        mediaPreview.onStudio = { [weak self] url in self?.openStudio(url) }
+        quickAccess.onStudio = { [weak self] saved in self?.openStudio(saved.url) }
         mediaPreview.onClose = { [weak self] in Task { @MainActor in self?.updateActivationPolicy() } }
         overlay.onRecord = { [weak self] target, gif, app in self?.recording.begin(target, gif: gif, app: app) }
         recording.onFinish = { [weak self] in self?.hideCurtainAfterCapture() }
@@ -244,8 +247,29 @@ public final class AppController {
     }
 
     /// Sem ícone no Dock (LSUIElement); aparece enquanto Ajustes ou Boas-vindas estão abertos.
+    /// Studio (Onda 8): editor de gravação. Só MP4/MOV (GIF não tem o que editar).
+    func openStudio(_ url: URL) {
+        guard ["mp4", "mov", "m4v"].contains(url.pathExtension.lowercased()) else { NSSound.beep(); return }
+        if let open = studios.first(where: { $0.model.project.videoPath == url.path }) { present(open.window); return }
+        Task { @MainActor in
+            do {
+                let model = try await StudioModel.open(video: url)
+                let st = StudioWindowController(model: model, capture: capture, prefs: prefs)
+                st.onClose = { [weak self] s in
+                    self?.studios.removeAll { $0 === s }
+                    Task { @MainActor in self?.updateActivationPolicy() }
+                }
+                studios.append(st)
+                present(st.window)
+            } catch {
+                Toast.show("Não deu para abrir no Studio", symbol: "exclamationmark.triangle.fill", style: .warning)
+            }
+        }
+    }
+
     public func updateActivationPolicy() {
         let windowOpen = [settingsWindow, onboardingWindow, historyWindow].contains { $0?.isVisible == true } || editors.contains { $0.window.isVisible } || mediaPreview.openCount > 0
+            || studios.contains { $0.window.isVisible }
         NSApp.setActivationPolicy(prefs.showDockIcon || windowOpen ? .regular : .accessory)
     }
 

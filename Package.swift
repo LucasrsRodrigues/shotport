@@ -28,7 +28,7 @@ let package = Package(
         // Gravação: SCStream (vídeo + áudio do sistema + microfone) → AVAssetWriter.
         .target(name: "Recording"),
         // Pós-produção: zoom automático (mola), render e export GIF/MP4.
-        .target(name: "Studio"),
+        .target(name: "Studio", dependencies: ["Recording", "Annotation"]),
         .target(name: "DesignSystem"),
         // Onda 3: modelo e renderização das anotações (sem AppKit, testável).
         .target(name: "Annotation"),

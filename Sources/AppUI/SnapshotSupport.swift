@@ -21,6 +21,7 @@ public enum SnapshotSupport {
         case scrolling = "03-rolagem"
         case states = "13-estados"
         case recording = "08-gravando"
+        case studio = "09-studio"
     }
 
     public static func window(_ scene: Scene, dark: Bool) -> NSWindow {
@@ -57,6 +58,9 @@ public enum SnapshotSupport {
             view = AnyView(ScrollScene()); size = CGSize(width: 1440, height: 900)
         case .recording:
             view = AnyView(RecordingScene()); size = CGSize(width: 1440, height: 900)
+        case .studio:
+            let (m, still) = FakeDesktop.studio()
+            view = AnyView(StudioView(model: m, stillPreview: still)); size = CGSize(width: 1320, height: 830)
         case .states:
             view = AnyView(StatesScene()); size = CGSize(width: 760, height: 460)
         case .menuIcon:

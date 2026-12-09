@@ -31,6 +31,8 @@ final class QuickAccessController {
     var onPin: (CaptureService.Saved) -> Void = { _ in }
     /// Copiar o texto da captura (OCR).
     var onText: (CaptureService.Saved) -> Void = { _ in }
+    /// Vídeo: abre no Studio (Onda 8).
+    var onStudio: (CaptureService.Saved) -> Void = { _ in }
 
     /// Última miniatura dispensada (x, deslizar ou tempo): "Desfazer" no toast e "Reabrir última captura" no menu.
     private(set) var lastClosed: CaptureService.Saved?
@@ -68,6 +70,7 @@ final class QuickAccessController {
             onPin: { [weak self] in self?.onPin(saved); self?.close(item) },
             onOpen: { [weak self] in self?.onEdit(saved); self?.close(item) },
             onText: { [weak self] in self?.onText(saved) },
+            onStudio: saved.kind == .video ? { [weak self] in self?.onStudio(saved); self?.close(item) } : nil,
             onHover: { [weak self] h in item.state.hovering = h; self?.scheduleClose(item) }
         ))
         // Deslizar com dois dedos em direção à borda dispensa a miniatura.
@@ -245,6 +248,7 @@ struct QuickAccessCard: View {
     var onPin: () -> Void = {}
     var onOpen: () -> Void = {}
     var onText: () -> Void = {}
+    var onStudio: (() -> Void)?
     var onHover: (Bool) -> Void = { _ in }
 
     var body: some View {
@@ -278,6 +282,12 @@ struct QuickAccessCard: View {
                         if badge == nil { corner("pin", help: "Fixar na tela", action: onPin) }
                     }
                     Spacer()
+                    if let onStudio {
+                        HStack {
+                            corner("wand.and.stars", help: "Editar no Studio (zoom, fundo, cortes)", action: onStudio)
+                            Spacer()
+                        }
+                    }
                     if badge == nil {
                         HStack {
                             corner("pencil", help: "Anotar (duplo clique)", action: onOpen)

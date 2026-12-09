@@ -12,6 +12,7 @@ final class MediaPreviewController: NSObject, NSWindowDelegate {
     var saveFolder: () -> URL = { FileManager.default.homeDirectoryForCurrentUser }
     var onPresent: (NSWindow) -> Void = { _ in }
     var onClose: () -> Void = {}
+    var onStudio: (URL) -> Void = { _ in }
     var openCount: Int { windows.count }
 
     func show(_ url: URL) {
@@ -51,7 +52,9 @@ final class MediaPreviewController: NSObject, NSWindowDelegate {
             pv.player?.play()
             media = pv
         }
-        let bar = NSHostingView(rootView: PreviewBar(url: url, isGIF: isGIF, saveFolder: saveFolder()))
+        let bar = NSHostingView(rootView: PreviewBar(url: url, isGIF: isGIF, saveFolder: saveFolder(), onStudio: { [weak self, weak w] in
+            w?.performClose(nil); self?.onStudio(url)
+        }))
         let root = NSView()
         root.wantsLayer = true
         root.layer?.backgroundColor = NSColor.black.cgColor
@@ -90,11 +93,15 @@ struct PreviewBar: View {
     let url: URL
     let isGIF: Bool
     let saveFolder: URL
+    var onStudio: () -> Void = {}
 
     var body: some View {
         HStack(spacing: 8) {
             Text(verbatim: info).font(DS.Font.monoSmall).foregroundStyle(DS.Label.secondary)
             Spacer()
+            if !isGIF {
+                Button("Editar no Studio", action: onStudio).buttonStyle(DSButtonStyle(.secondary))
+            }
             Button("Mostrar no Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }.buttonStyle(DSButtonStyle(.plain))
             if !isGIF {
                 Button("Abrir no QuickTime") {

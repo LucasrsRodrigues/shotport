@@ -248,3 +248,34 @@ private struct RecFrame: NSViewRepresentable {
     func makeNSView(context: Context) -> RecordFrameView { RecordFrameView(hole: hole) }
     func updateNSView(_ v: RecordFrameView, context: Context) {}
 }
+
+import Recording
+import Studio
+
+extension FakeDesktop {
+    /// Studio com uma gravação de mentira de 42 s: 4 zooms (1 manual), um corte e a onda do áudio.
+    @MainActor
+    static func studio() -> (StudioModel, CGImage?) {
+        let shot = windowShot()
+        let size = CGSize(width: 1920, height: 1080)
+        var tel = RecordingTelemetry(size: size)
+        for (t, x, y) in [(3.6, 900.0, 600.0), (12.6, 1100.0, 500.0), (33.6, 700.0, 400.0)] {
+            tel.clicks.append(.init(t: t, x: x, y: y, button: .left))
+            tel.cursor.append(.init(t: t - 0.5, x: x, y: y))
+        }
+        var p = StudioProject(videoPath: "/tmp/shotport-fake.mp4", duration: 42, size: size, fps: 60)
+        p.regenerateAutoZoom(tel)
+        p.addZoom(at: 24)
+        p.split(at: 20); p.split(at: 24)
+        p.toggleCut(p.pieces[1])
+        let m = StudioModel(project: p, telemetry: tel, projectURL: FileManager.default.temporaryDirectory.appendingPathComponent("snap.shotport"))
+        m.time = 14.2
+        m.selectedZoom = m.project.zooms.first { $0.start < 14.2 && 14.2 < $0.end }?.id
+        m.waveform = (0..<600).map { i in Float(0.25 + 0.6 * abs(sin(Double(i) * 0.21) * cos(Double(i) * 0.047))) }
+        let src = CIImage(cgImage: shot).transformed(by: CGAffineTransform(scaleX: 1920 / CGFloat(shot.width), y: 1080 / CGFloat(shot.height)))
+        let scene = StudioScene(project: m.project, telemetry: tel)
+        let img = scene.render(source: src, at: 14.2)
+        let still = CIContext().createCGImage(img, from: CGRect(origin: .zero, size: m.project.canvasSize))
+        return (m, still)
+    }
+}
