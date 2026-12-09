@@ -93,3 +93,26 @@ import Testing
         #expect(d > 0.9 && d < 1.2)
     }
 }
+
+@Suite struct TelemetryTests {
+    @Test func clockSkipsPauses() {
+        var c = TelemetryClock()
+        #expect(c.time(at: 5) == nil)
+        c.begin(at: 10)
+        #expect(c.time(at: 12) == 2)
+        c.pause(at: 13)
+        #expect(c.time(at: 14) == nil)
+        c.resume(at: 20)
+        #expect(c.time(at: 21) == 4)
+    }
+
+    @Test func roundTrip() throws {
+        var t = RecordingTelemetry(size: CGSize(width: 800, height: 600))
+        t.cursor.append(.init(t: 0.5, x: 10, y: 20))
+        t.clicks.append(.init(t: 1, x: 10, y: 20, button: .right))
+        t.keys.append(.init(t: 2, text: "⌘⇧K", hasModifier: true))
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("tel-\(UUID()).json")
+        try t.write(to: url)
+        #expect(try RecordingTelemetry.read(url) == t)
+    }
+}

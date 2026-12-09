@@ -212,12 +212,22 @@ struct RecordingScene: View {
     var body: some View {
         let st = RecState()
         st.phase = .recording; st.elapsed = 134; st.mic = true; st.system = true; st.dnd = true; st.level = 0.5
+        st.camera = true; st.clicks = true; st.keys = true
+        let keys = KeystrokeHUD.Model(); keys.caps = ["⌘", "⇧", "K"]; keys.visible = true
         let region = CGRect(x: 160, y: 150, width: 860, height: 620)
         let c = RecordingController(capture: CaptureService(prefs: Preferences(defaults: UserDefaults(suiteName: "app.shotport.snapshots.prefs")!)),
                                     prefs: Preferences(defaults: UserDefaults(suiteName: "app.shotport.snapshots.prefs")!))
         return ZStack(alignment: .topLeading) {
             Image(nsImage: NSImage(cgImage: FakeDesktop.image(), size: CGSize(width: 1440, height: 900))).resizable()
             RecFrame(hole: CGRect(x: region.minX, y: 900 - region.maxY, width: region.width, height: region.height))
+            // Anel de clique (meio da animação), câmera no canto e teclas embaixo (tela 08 itens 5–7).
+            Circle().fill(DS.accent.opacity(0.22)).overlay(Circle().strokeBorder(DS.accent, lineWidth: 3))
+                .frame(width: 44, height: 44).offset(x: region.minX + 300, y: region.minY + 330)
+            Circle().fill(LinearGradient(colors: [Color(hex: 0x6B7280), Color(hex: 0x1F2937)], startPoint: .top, endPoint: .bottom))
+                .overlay(Image(systemName: "person.fill").font(.system(size: 70)).foregroundStyle(.white.opacity(0.75)).offset(y: 14).clipShape(Circle()))
+                .overlay(Circle().strokeBorder(.white.opacity(0.9), lineWidth: 3))
+                .frame(width: 168, height: 168).offset(x: region.maxX - 20 - 168, y: region.maxY - 20 - 168)
+            KeystrokeView(model: keys).frame(width: 420, height: 64).offset(x: region.midX - 210, y: region.maxY - 24 - 64)
             RecordControls(state: st, controller: c).fixedSize()
                 .frame(width: region.width).offset(x: region.minX, y: region.maxY + 2)
             Countdown.CountdownView(model: .init(3), caption: "Antes de gravar · Esc cancela").frame(width: 220, height: 170)

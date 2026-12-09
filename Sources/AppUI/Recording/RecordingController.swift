@@ -21,6 +21,10 @@ final class RecState {
     var systemMuted = false
     var cursor = true
     var dnd = false
+    var camera = false
+    var cameraHidden = false
+    var clicks = false
+    var keys = false
     var level: Float = 0
     var progress: Double?          // exportando (GIF/MP4)
     var isActive: Bool { phase != .idle }
@@ -41,6 +45,12 @@ final class RecordingController {
     private var ticker: Task<Void, Never>?
     private var countdownCancel: (() -> Void)?
     private let mediaKeys = MediaKeys()
+    // Onda 7: telemetria e janelas que entram no vídeo.
+    private var input: InputMonitor?
+    private var rings: ClickRings?
+    private var keysHUD: KeystrokeHUD?
+    private var cameraBubble: CameraBubble?
+    private var effectsReady: Task<Void, Never>?
     var onChange: () -> Void = {}
     var onFinish: () -> Void = {}
 
@@ -69,7 +79,13 @@ final class RecordingController {
         state.dnd = prefs.doNotDisturbWhileRecording
         state.elapsed = 0
         state.progress = nil
+        let isArea: Bool = if case .area = target { true } else { false }
+        state.camera = prefs.recordCamera && isArea
+        state.cameraHidden = false
+        state.clicks = prefs.recordHighlightClicks && isArea
+        state.keys = prefs.recordKeystrokes && isArea && InputMonitor.canReadKeys
         showRegion()
+        effectsReady = Task { await self.showEffects() }
         guard prefs.recordCountdown else { Task { await startRecorder() }; return }
         state.phase = .countdown
         onChange()
@@ -95,7 +111,52 @@ final class RecordingController {
         switch t { case .area(let r, _): r; case .window(let w): w.frame }
     }
 
+    /// Câmera (pede permissão na primeira vez), anéis e teclas aparecem já na contagem.
+    private func showEffects() async {
+        guard let target, case .area(let r, _) = target else { return }
+        let region = Self.appKitRect(r)
+        if state.clicks { let c = ClickRings(); c.show(); rings = c }
+        if state.keys { let k = KeystrokeHUD(region: region, allKeys: prefs.recordAllKeys); k.show(); keysHUD = k }
+        if state.camera {
+            guard await CameraBubble.requestAccess() else {
+                state.camera = false
+                Toast.show("Sem acesso à câmera: libere em Ajustes do Sistema › Privacidade e Segurança", symbol: "web.camera", style: .warning)
+                return
+            }
+            guard state.isActive, let b = CameraBubble(region: region, shape: CameraShape(rawValue: prefs.recordCameraShape) ?? .circle) else {
+                state.camera = false; return
+            }
+            b.show()
+            cameraBubble = b
+        }
+    }
+
+    private func hideEffects() {
+        effectsReady?.cancel(); effectsReady = nil
+        input?.stop(); input = nil
+        rings?.close(); rings = nil
+        keysHUD?.close(); keysHUD = nil
+        cameraBubble?.close(); cameraBubble = nil
+    }
+
+    private var effectWindowIDs: [CGWindowID] {
+        (rings?.windowIDs ?? []) + [keysHUD?.windowID, cameraBubble?.windowID].compactMap { $0 }
+    }
+
+    func toggleCamera() {
+        guard let cameraBubble else { return }
+        state.cameraHidden.toggle()
+        cameraBubble.setHidden(state.cameraHidden)
+        onChange()
+    }
+
+    static func appKitRect(_ r: CGRect) -> CGRect {
+        let mainH = NSScreen.screens.first?.frame.height ?? 0
+        return CGRect(x: r.minX, y: mainH - r.maxY, width: r.width, height: r.height)
+    }
+
     private func startRecorder() async {
+        await effectsReady?.value
         guard let target else { return }
         let url = Self.tempDir.appendingPathComponent("\(UUID().uuidString).mov")
         let rec = ScreenRecorder(outputURL: url)
@@ -118,6 +179,7 @@ final class RecordingController {
         cfg.systemAudio = state.system
         cfg.microphone = state.mic
         cfg.excludedBundleIDs = [Bundle.main.bundleIdentifier ?? "app.shotport.mac"]
+        cfg.includedWindowIDs = effectWindowIDs
         _ = display
         do {
             try await rec.start(cfg)
@@ -128,6 +190,12 @@ final class RecordingController {
         }
         recorder = rec
         tempURL = url
+        let monitor = InputMonitor(region: frameRect(target))
+        monitor.onClick = { [weak self] p, b in self?.rings?.ring(at: p, right: b == .right) }
+        monitor.onKey = { [weak self] k in self?.keysHUD?.key(k) }
+        monitor.start()
+        input?.stop()
+        input = monitor
         if state.dnd { FocusMode.set(true) }
         state.phase = .recording
         mediaKeys.onKey = { [weak self] k in
@@ -158,8 +226,8 @@ final class RecordingController {
     func togglePause() {
         guard let recorder else { return }
         switch state.phase {
-        case .recording: state.phase = .paused; recorder.setPaused(true)
-        case .paused: state.phase = .recording; recorder.setPaused(false)
+        case .recording: state.phase = .paused; recorder.setPaused(true); input?.pause()
+        case .paused: state.phase = .recording; recorder.setPaused(false); input?.resume()
         default: return
         }
         mediaKeys.update(paused: state.phase == .paused, elapsed: state.elapsed)
@@ -182,13 +250,16 @@ final class RecordingController {
         ticker?.cancel()
         mediaKeys.stop()
         state.phase = .finishing
+        input?.stop()
+        let telemetry = input?.telemetry
+        hideEffects()
         hideRegion()
         onChange()
         let gif = state.gif, app = self.app
         Task { @MainActor in
             do {
                 let stats = try await recorder.stop()
-                try await self.export(tempURL, gif: gif, duration: stats.duration, size: stats.videoSize, app: app)
+                try await self.export(tempURL, gif: gif, duration: stats.duration, size: stats.videoSize, app: app, telemetry: telemetry)
             } catch {
                 self.capture.onError?("A gravação não pôde ser salva: \(error.localizedDescription)")
             }
@@ -226,6 +297,7 @@ final class RecordingController {
         ticker?.cancel()
         mediaKeys.stop()
         recorder = nil
+        hideEffects()
         if state.dnd, tempURL != nil || state.phase != .idle { FocusMode.set(false) }
         tempURL = nil
         hideRegion()
@@ -238,9 +310,11 @@ final class RecordingController {
 
     // MARK: Exportar (MP4 com áudio misturado, ou GIF)
 
-    private func export(_ mov: URL, gif: Bool, duration: Double, size: CGSize, app: String?) async throws {
+    private func export(_ mov: URL, gif: Bool, duration: Double, size: CGSize, app: String?, telemetry: RecordingTelemetry?) async throws {
         let name = FileNameTemplate(prefs.fileNameTemplate).render(date: Date(), app: app, mode: gif ? "GIF" : "Gravação")
         let dest = FileNameTemplate.uniqueURL(in: prefs.saveFolder, name: name, ext: gif ? "gif" : "mp4")
+        // Cursor, cliques e teclas para o Studio (Onda 8). Não atrapalha se falhar.
+        try? telemetry?.write(to: InputMonitor.telemetryURL(for: dest))
         if gif {
             ProgressToast.show("Exportando GIF · 0%")
             _ = try await GIFExporter.export(source: mov, to: dest, quality: .social) { p in
@@ -388,9 +462,11 @@ struct RecordControls: View {
                        help: state.mic ? "Microfone (clique: mudo)" : "Microfone desligado (Ajustes › Gravação)") { controller.setMuted(mic: !state.micMuted) }
                 source(state.systemMuted ? "speaker.slash.fill" : "speaker.wave.2.fill", on: state.system && !state.systemMuted, enabled: state.system,
                        help: state.system ? "Áudio do sistema (clique: mudo)" : "Áudio do sistema desligado") { controller.setMuted(system: !state.systemMuted) }
-                source("web.camera", on: false, enabled: false, help: "Câmera chega na v1") {}
+                source(state.cameraHidden ? "video.slash.fill" : "web.camera", on: state.camera && !state.cameraHidden, enabled: state.camera,
+                       help: state.camera ? "Câmera (clique: esconde/mostra)" : "Câmera desligada (Ajustes › Gravação)") { controller.toggleCamera() }
                 source("cursorarrow", on: state.cursor, enabled: false, help: state.cursor ? "Cursor aparece no vídeo" : "Cursor escondido") {}
-                source("keyboard", on: false, enabled: false, help: "Cliques e teclas chegam na v1") {}
+                source("keyboard", on: state.clicks || state.keys, enabled: false,
+                       help: state.clicks || state.keys ? "Destacando \([state.clicks ? "cliques" : nil, state.keys ? "teclas" : nil].compactMap { $0 }.joined(separator: " e "))" : "Cliques e teclas desligados (Ajustes › Gravação)") {}
                 source("moon.fill", on: state.dnd, enabled: false, help: state.dnd ? "Não Perturbe ligado" : "Não Perturbe desligado") {}
                 LevelMeter(level: state.level).frame(width: 26, height: 14).padding(.horizontal, 4)
             }

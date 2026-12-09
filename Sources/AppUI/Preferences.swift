@@ -36,6 +36,11 @@ public final class Preferences {
     public var recordSystemAudio: Bool { didSet { d.set(recordSystemAudio, forKey: "recordSystemAudio") } }
     public var recordShowsCursor: Bool { didSet { d.set(recordShowsCursor, forKey: "recordShowsCursor") } }
     public var recordHighlightClicks: Bool { didSet { d.set(recordHighlightClicks, forKey: "recordHighlightClicks") } }
+    /// Onda 7: webcam, teclas na tela (só com modificador ou todas).
+    public var recordCamera: Bool { didSet { d.set(recordCamera, forKey: "recordCamera") } }
+    public var recordCameraShape: String { didSet { d.set(recordCameraShape, forKey: "recordCameraShape") } }
+    public var recordKeystrokes: Bool { didSet { d.set(recordKeystrokes, forKey: "recordKeystrokes") } }
+    public var recordAllKeys: Bool { didSet { d.set(recordAllKeys, forKey: "recordAllKeys") } }
     public var recordCountdown: Bool { didSet { d.set(recordCountdown, forKey: "recordCountdown") } }
     public var doNotDisturbWhileRecording: Bool { didSet { d.set(doNotDisturbWhileRecording, forKey: "doNotDisturbWhileRecording") } }
     public var hideDesktopIconsWhileCapturing: Bool { didSet { d.set(hideDesktopIconsWhileCapturing, forKey: "hideDesktopIconsWhileCapturing") } }
@@ -69,6 +74,10 @@ public final class Preferences {
         recordHighlightClicks = bool("recordHighlightClicks", false)
         doNotDisturbWhileRecording = bool("doNotDisturbWhileRecording", true)
         recordCountdown = bool("recordCountdown", true)
+        recordCamera = bool("recordCamera", false)
+        recordCameraShape = d.string(forKey: "recordCameraShape") ?? "circle"
+        recordKeystrokes = bool("recordKeystrokes", false)
+        recordAllKeys = bool("recordAllKeys", false)
         hideDesktopIconsWhileCapturing = bool("hideDesktopIconsWhileCapturing", false)
         historyRetentionDays = int("historyRetentionDays", 30)
     }

@@ -162,9 +162,25 @@ struct SettingsView: View {
                     Picker("FPS", selection: $prefs.recordingFPS) { Text("30").tag(30); Text("60").tag(60) }.pickerStyle(.segmented).labelsHidden().fixedSize()
                 }
                 FormRow("Mostrar o cursor") { DSToggle("Cursor", isOn: $prefs.recordShowsCursor) }
-                FormRow("Contagem 3-2-1 antes de gravar") { DSToggle("Contagem", isOn: $prefs.recordCountdown) }
-                FormRow("Destacar cliques", detail: "Chega na v1", last: true) { DSToggle("Cliques", isOn: $prefs.recordHighlightClicks).disabled(true).opacity(0.5) }
+                FormRow("Contagem 3-2-1 antes de gravar", last: true) { DSToggle("Contagem", isOn: $prefs.recordCountdown) }
             }
+            FormGroup("Câmera e efeitos") {
+                FormRow("Câmera", detail: "Arraste para um canto; clique alterna o modo apresentação") { DSToggle("Câmera", isOn: $prefs.recordCamera) }
+                FormRow("Formato da câmera") {
+                    Picker("Formato", selection: $prefs.recordCameraShape) {
+                        ForEach(CameraShape.allCases) { Text($0.title).tag($0.rawValue) }
+                    }.labelsHidden().fixedSize().disabled(!prefs.recordCamera)
+                }
+                FormRow("Destacar cliques", detail: "Anel âmbar; botão direito em azul") { DSToggle("Cliques", isOn: $prefs.recordHighlightClicks) }
+                FormRow("Mostrar teclas", detail: InputMonitor.canReadKeys ? "Atalhos como ⌘⇧K aparecem embaixo da área" : "Precisa de Acessibilidade (Ajustes do Sistema › Privacidade e Segurança)") {
+                    DSToggle("Teclas", isOn: $prefs.recordKeystrokes)
+                }
+                FormRow("Todas as teclas", detail: "Desligado: só combinações com ⌘, ⌃ ou ⌥", last: true) {
+                    DSToggle("Todas", isOn: $prefs.recordAllKeys).disabled(!prefs.recordKeystrokes)
+                }
+            }
+            Text("Câmera, cliques e teclas entram no vídeo ao gravar uma área ou a tela; na gravação de uma janela só a janela aparece.")
+                .font(DS.Font.callout).foregroundStyle(DS.Label.tertiary).padding(.top, -10)
             FormGroup("Áudio") {
                 FormRow("Microfone", detail: "Para narrar a gravação") { DSToggle("Mic", isOn: $prefs.recordMicrophone) }
                 FormRow("Áudio do sistema", detail: "O som dos apps que estão tocando", last: true) { DSToggle("Sistema", isOn: $prefs.recordSystemAudio) }

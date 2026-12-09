@@ -20,6 +20,8 @@ public struct RecordingConfig: Sendable {
     public var windowID: CGWindowID?
     /// Não gravar o som do próprio Shotport (o Lab desliga para medir a sincronia com um bipe).
     public var excludesOwnAudio = true
+    /// Janelas do próprio app que entram no vídeo mesmo com o app excluído (câmera, cliques, teclas).
+    public var includedWindowIDs: [CGWindowID] = []
 
     public init(displayID: CGDirectDisplayID) { self.displayID = displayID }
 }
@@ -100,7 +102,8 @@ public final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @
         } else {
             // Exclui o app inteiro (não só as janelas de agora): a barra de controles aparece depois.
             let apps = content.applications.filter { config.excludedBundleIDs.contains($0.bundleIdentifier) }
-            filter = SCContentFilter(display: display, excludingApplications: apps, exceptingWindows: [])
+            let keep = content.windows.filter { config.includedWindowIDs.contains($0.windowID) }
+            filter = SCContentFilter(display: display, excludingApplications: apps, exceptingWindows: keep)
             area = config.sourceRect ?? CGRect(x: 0, y: 0, width: display.width, height: display.height)
         }
         let size = Self.fit(area.size, scale: CGFloat(filter.pointPixelScale), into: config.maxSize)
