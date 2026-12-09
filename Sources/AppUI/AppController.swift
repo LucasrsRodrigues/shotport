@@ -20,7 +20,7 @@ public final class AppController {
     private var onboardingWindow: NSWindow?
     private var historyWindow: NSWindow?
     public let history = HistoryStore()
-    private var quickAccess: QuickAccessController!
+    private(set) var quickAccess: QuickAccessController!
     private var overlay: OverlayController!
     private var curtainForCapture = false
     let pins = PinController()

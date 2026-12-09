@@ -13,6 +13,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     private let curtainItem = NSMenuItem(title: "Esconder ícones da mesa", action: nil, keyEquivalent: "")
     private let conflictItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     private let pinsItem = NSMenuItem(title: "Pins", action: nil, keyEquivalent: "")
+    private let reopenItem = NSMenuItem(title: "Reabrir última miniatura", action: nil, keyEquivalent: "")
     private let conflictSeparator = NSMenuItem.separator()
     private unowned let app: AppController
 
@@ -55,6 +56,10 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         [.recordScreen, .recordGIF].forEach(add)
         menu.addItem(.separator())
         [.allInOne, .history].forEach(add)
+        reopenItem.target = self
+        reopenItem.action = #selector(reopenLast)
+        reopenItem.image = NSImage(systemSymbolName: "arrow.uturn.backward", accessibilityDescription: nil)
+        menu.addItem(reopenItem)
         curtainItem.target = self
         curtainItem.action = #selector(toggleCurtain)
         curtainItem.image = NSImage(systemSymbolName: "eye.slash", accessibilityDescription: nil)
@@ -85,6 +90,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
             self?.menu.cancelTracking(); NSWorkspace.shared.open(url)
         })
         curtainItem.state = app.curtain.isShown ? .on : .off
+        reopenItem.isHidden = app.quickAccess.lastClosed == nil
         // Pins (tela 07): lista, bloquear/desbloquear, fechar, mostrar/ocultar todos.
         pinsItem.isHidden = app.pins.pins.isEmpty
         if let sub = pinsItem.submenu {
@@ -159,6 +165,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     }
 
     @objc private func stopRecording() { app.recording.stop() }
+    @objc private func reopenLast() { app.quickAccess.reopenLast() }
     @objc private func togglePins() { app.pins.toggleAll() }
     @objc private func togglePinLock(_ s: NSMenuItem) { if let id = s.representedObject as? UUID, let p = app.pins.pin(id: id) { p.locked.toggle() } }
     @objc private func closePin(_ s: NSMenuItem) { if let id = s.representedObject as? UUID, let p = app.pins.pin(id: id) { app.pins.close(p) } }

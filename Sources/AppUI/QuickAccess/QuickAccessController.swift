@@ -32,7 +32,20 @@ final class QuickAccessController {
     /// Copiar o texto da captura (OCR).
     var onText: (CaptureService.Saved) -> Void = { _ in }
 
+    /// Última miniatura dispensada (x, deslizar ou tempo): "Desfazer" no toast e "Reabrir última captura" no menu.
+    private(set) var lastClosed: CaptureService.Saved?
+    var onLastClosedChange: () -> Void = {}
+
     init(prefs: Preferences) { self.prefs = prefs }
+
+    /// Traz de volta a última miniatura fechada.
+    func reopenLast() {
+        guard let saved = lastClosed, FileManager.default.fileExists(atPath: saved.url.path) else { return }
+        lastClosed = nil
+        onLastClosedChange()
+        Toast.dismiss()
+        show(saved)
+    }
 
     func show(_ saved: CaptureService.Saved) {
         let size = CGSize(width: Self.card.width + Self.pad * 2, height: Self.card.height + Self.pad * 2)
@@ -46,17 +59,42 @@ final class QuickAccessController {
         panel.isReleasedWhenClosed = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         let item = Item(saved: saved, panel: panel)
-        panel.contentView = NSHostingView(rootView: QuickAccessCard(
+        let host = SwipeHostingView(rootView: QuickAccessCard(
             image: NSImage(cgImage: saved.thumbnail, size: .zero), url: saved.url, state: item.state,
             badge: saved.isImage ? nil : "\(saved.kind == .gif ? "GIF" : "MP4") · \(HistoryItem.clock(saved.duration ?? 0))",
             onCopy: { [weak self] in self?.copy(item) },
             onSave: { [weak self] in self?.saveAs(item) },
-            onClose: { [weak self] all in all ? self?.closeAll() : self?.close(item) },
+            onClose: { [weak self] all in all ? self?.closeAll() : self?.dismiss(item) },
             onPin: { [weak self] in self?.onPin(saved); self?.close(item) },
             onOpen: { [weak self] in self?.onEdit(saved); self?.close(item) },
             onText: { [weak self] in self?.onText(saved) },
             onHover: { [weak self] h in item.state.hovering = h; self?.scheduleClose(item) }
         ))
+        // Deslizar com dois dedos em direção à borda dispensa a miniatura.
+        let toRight = prefs.quickAccessCorner != .bottomLeft
+        host.onSwipe = { [weak self, weak panel] dx in
+            guard let self, let panel, self.items.contains(where: { $0 === item }) else { return }
+            let base = self.frame(at: self.items.firstIndex { $0 === item } ?? 0, size: panel.frame.size)
+            let push = toRight ? max(0, dx) : min(0, dx)
+            panel.setFrameOrigin(CGPoint(x: base.minX + push, y: base.minY))
+            panel.alphaValue = max(0.2, 1 - abs(push) / 220)
+        }
+        host.onSwipeEnd = { [weak self, weak panel] dx in
+            guard let self, let panel else { return }
+            if (toRight ? dx : -dx) > 70 {
+                let out = panel.frame.offsetBy(dx: toRight ? 300 : -300, dy: 0)
+                item.closeTask?.cancel()
+                self.items.removeAll { $0 === item }
+                self.remember(item.saved)
+                NSAnimationContext.runAnimationGroup({ ctx in ctx.duration = 0.2; panel.animator().setFrame(out, display: true); panel.animator().alphaValue = 0 },
+                                                     completionHandler: { Task { @MainActor in panel.orderOut(nil) } })
+                self.layout(animated: true)
+            } else {
+                panel.alphaValue = 1
+                self.layout(animated: true)
+            }
+        }
+        panel.contentView = host
         // Entra deslizando da borda (spring 0,35 s).
         let start = frame(at: 0, size: size)
         let off = prefs.quickAccessCorner == .bottomLeft ? -(size.width + 24) : size.width + 24
@@ -92,6 +130,19 @@ final class QuickAccessController {
         }
     }
 
+    /// Fechado pela pessoa (x): pode desfazer.
+    private func dismiss(_ item: Item) {
+        remember(item.saved)
+        close(item)
+    }
+
+    private func remember(_ saved: CaptureService.Saved) {
+        lastClosed = saved
+        onLastClosedChange()
+        Toast.show("Miniatura fechada", symbol: "xmark.circle.fill", style: .info,
+                   action: ("Desfazer", { [weak self] in self?.reopenLast() }), hideAfter: 5)
+    }
+
     func close(_ item: Item) {
         item.closeTask?.cancel()
         items.removeAll { $0 === item }
@@ -112,6 +163,8 @@ final class QuickAccessController {
         item.closeTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(secs))
             guard !Task.isCancelled else { return }
+            self?.lastClosed = item.saved
+            self?.onLastClosedChange()
             self?.close(item)
         }
     }
@@ -274,5 +327,25 @@ struct QuickAccessCard: View {
                 .frame(width: 24, height: 24).background(.white.opacity(0.92), in: Circle())
         }
         .buttonStyle(.plain).help(help)
+    }
+}
+
+/// Recebe o gesto de rolagem com dois dedos (o painel não ativa, mas o scroll chega mesmo assim).
+final class SwipeHostingView<Content: View>: NSHostingView<Content> {
+    var onSwipe: (CGFloat) -> Void = { _ in }
+    var onSwipeEnd: (CGFloat) -> Void = { _ in }
+    private var dx: CGFloat = 0
+
+    override func scrollWheel(with e: NSEvent) {
+        guard e.hasPreciseScrollingDeltas, abs(e.scrollingDeltaX) >= abs(e.scrollingDeltaY) || dx != 0 else {
+            super.scrollWheel(with: e); return
+        }
+        if e.phase == .began { dx = 0 }
+        if e.phase == .changed || e.phase == .began {
+            dx += e.isDirectionInvertedFromDevice ? e.scrollingDeltaX : -e.scrollingDeltaX   // sentido dos dedos
+            onSwipe(dx)
+        } else if e.phase == .ended || e.phase == .cancelled {
+            onSwipeEnd(dx); dx = 0
+        }
     }
 }

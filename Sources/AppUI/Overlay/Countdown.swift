@@ -92,7 +92,7 @@ enum Toast {
 
     /// Toast de 1,6 s. Com `action` fica até a pessoa clicar ou fechar (tela 13: "não some sozinho").
     static func show(_ text: String, symbol: String = "checkmark.circle.fill", style: Style = .success,
-                     action: (title: String, run: () -> Void)? = nil) {
+                     action: (title: String, run: () -> Void)? = nil, hideAfter: Double? = nil) {
         hideTask?.cancel()
         panel?.orderOut(nil)
         let host = NSHostingView(rootView: ToastView(text: text, symbol: symbol, style: style, actionTitle: action?.title,
@@ -117,9 +117,9 @@ enum Toast {
             p.animator().setFrame(target, display: true)
             p.animator().alphaValue = 1
         }
-        guard action == nil else { return }
+        guard action == nil || hideAfter != nil else { return }
         hideTask = Task { @MainActor in
-            try? await Task.sleep(for: .seconds(1.6))
+            try? await Task.sleep(for: .seconds(hideAfter ?? 1.6))
             guard !Task.isCancelled else { return }
             dismiss()
         }

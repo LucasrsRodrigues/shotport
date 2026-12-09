@@ -119,7 +119,8 @@ struct HistoryView: View {
         }
         .onKeyPress(.delete) { deleteSelected(); return .handled }
         .onKeyPress(.space) {
-            if let id = selection.first, let i = store.items.first(where: { $0.id == id }) { NSWorkspace.shared.open(store.fileURL(i)) }
+            let urls = store.items.filter { selection.contains($0.id) }.map { store.fileURL($0) }
+            if !urls.isEmpty { QuickLook.shared.toggle(urls) }
             return .handled
         }
     }

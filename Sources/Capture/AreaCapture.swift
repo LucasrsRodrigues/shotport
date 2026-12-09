@@ -59,11 +59,13 @@ public actor AreaCapturer {
             do { return try await SCScreenshotManager.captureImage(in: aligned) }
             catch { throw CaptureError.failed(error.localizedDescription) }
         case .filter:
-            if content == nil { try await refresh() }
-            guard let content, let scDisplay = content.displays.first(where: { $0.displayID == display.id }) else {
+            // Lista nova a cada captura, com janelas fora da tela também: o overlay (e a lupa) foi criado
+            // depois do último refresh e, com a lista velha, escapava do filtro e saía no print.
+            let fresh = (try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)) ?? content
+            guard let fresh, let scDisplay = fresh.displays.first(where: { $0.displayID == display.id }) else {
                 throw CaptureError.noDisplay
             }
-            let filter = makeFilter(display: scDisplay, content: content)
+            let filter = makeFilter(display: scDisplay, content: fresh)
             let source = ScreenGeometry.sourceRect(for: rect, on: display)
             let size = ScreenGeometry.pixelSize(of: source, scale: display.scale)
             let config = SCStreamConfiguration()

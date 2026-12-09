@@ -182,7 +182,11 @@ Ordem pensada por dependência: o Studio precisa do que a gravação registra (c
 | **9 — Capturas extras** | Rolagem horizontal (mesmo pipeline, eixo trocado), combinar várias capturas numa só (lado a lado/empilhado), tradução de área (Translation da Apple, no Mac), lupa, régua e medida de pixels no editor de anotação. | **novas:** 14 Tradução, 15 Combinar, 16 Régua/lupa | M |
 | **10 — Automação e família** | URL scheme (`shotport://capture/area`…), App Intents (Atalhos, Spotlight, Raycast), integração com Clipport (captura vai para o histórico dele) e Meetport (pedir captura de slide). | sem tela nova (só Ajustes) | P |
 
-Decisões pedidas ao dono antes da Onda 6:
+**Decisões (08 dez 2026, dono aceitou as três sugestões):** publicar o MVP antes; Studio só por botão; tradução só a da Apple.
+
+**Onda 6 — andamento (08 dez):** repositório público https://github.com/LucasrsRodrigues/shotport (GPL-3.0) e release **v0.1.0** com `Shotport-0.1.0.dmg` universal ad-hoc (`scripts/release.sh`, fundo do DMG desenhado no Figma, página 03). Sem notarização nem Sparkle: exigem a conta paga (mesma situação dos irmãos). Feito depois do release: deslizar com dois dedos para dispensar a miniatura; toast "Miniatura fechada · Desfazer" (5 s) e "Reabrir última miniatura" no menu — no lugar do ⌘Z global, que roubaria o desfazer do app em uso; Espaço no Histórico abre o Quick Look do sistema; corrigido bug da lupa saindo no print (o filtro usava a lista de janelas antiga, sem o overlay). Falta: testes da Fase 0 (10 min, 2 monitores, Spaces, rolagem em apps reais) e teclas de mídia sem Acessibilidade.
+
+Decisões pedidas ao dono antes da Onda 6 (respondidas):
 1. Publicar o MVP (repositório + DMG) antes de começar a v1? **Sugestão: sim** — o resto da v1 é grande e vale ter uma versão usável instalada.
 2. Studio: abrir sozinho ao parar a gravação ou só por um botão "Editar no Studio" no Quick Access/prévia? **Sugestão: botão** (gravações rápidas não precisam de edição).
 3. Tradução: só a da Apple (no Mac, sem conta) ou também provedores externos? **Sugestão: só Apple.**
