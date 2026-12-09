@@ -52,7 +52,7 @@ xattr -dr com.apple.quarantine /Applications/Shotport.app
 Confira o arquivo baixado com o `.sha256` publicado junto:
 
 ```bash
-shasum -a 256 -c Shotport-0.1.0.dmg.sha256
+shasum -a 256 -c Shotport-0.1.1.dmg.sha256
 ```
 
 Com a assinatura ad-hoc, o macOS pode pedir de novo a permissão de Gravação de Tela depois de cada atualização.
