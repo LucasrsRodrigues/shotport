@@ -162,7 +162,9 @@ final class OverlayController {
         redraw()
     }
 
-    func cancel() { close() }
+    /// Esc / Cancelar (não chamado quando a captura acontece).
+    @ObservationIgnored var onCancel: () -> Void = {}
+    func cancel() { guard isOpen else { return }; close(); onCancel() }
 
     private func close() {
         guard isOpen else { return }

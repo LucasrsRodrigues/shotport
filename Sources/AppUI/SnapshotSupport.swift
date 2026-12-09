@@ -9,6 +9,7 @@ public enum SnapshotSupport {
         case settingsCapture = "11-ajustes-captura"
         case settingsShortcuts = "11b-ajustes-atalhos"
         case settingsGeneral = "11c-ajustes-geral"
+        case settingsAdvanced = "11d-ajustes-avancado"
         case onboarding1 = "12-primeiro-uso-permissoes"
         case onboarding2 = "12b-primeiro-uso-atalhos"
         case menuIcon = "01-icone-barra-de-menu"
@@ -38,6 +39,7 @@ public enum SnapshotSupport {
         case .settingsCapture: view = AnyView(SettingsView(prefs: prefs, app: nil, section: .capture)); size = CGSize(width: 780, height: 540)
         case .settingsShortcuts: view = AnyView(SettingsView(prefs: prefs, app: nil, section: .shortcuts)); size = CGSize(width: 780, height: 540)
         case .settingsGeneral: view = AnyView(SettingsView(prefs: prefs, app: nil, section: .general)); size = CGSize(width: 780, height: 540)
+        case .settingsAdvanced: view = AnyView(SettingsView(prefs: prefs, app: nil, section: .advanced)); size = CGSize(width: 780, height: 540)
         case .onboarding1: view = AnyView(OnboardingView(permissions: perms, startStep: 1)); size = CGSize(width: 560, height: 600)
         case .onboarding2: view = AnyView(OnboardingView(permissions: perms, startStep: 2)); size = CGSize(width: 560, height: 520)
         case .overlay:

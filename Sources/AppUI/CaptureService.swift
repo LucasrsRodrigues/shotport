@@ -26,6 +26,8 @@ public final class CaptureService {
     let capturer = AreaCapturer(excludingBundleIDs: [Bundle.main.bundleIdentifier ?? "app.shotport.mac"])
     public private(set) var recents: [Saved] = []
     public var onSaved: ((Saved) -> Void)?
+    /// OCR terminou: o texto copiado, ou nil se não havia texto (para links e Atalhos).
+    var onRecognized: ((String?) -> Void)?
     public var onError: ((String) -> Void)?
 
     public init(prefs: Preferences) { self.prefs = prefs }
@@ -89,9 +91,11 @@ public final class CaptureService {
             let r = await TextReader.read(image)
             guard !r.isEmpty else {
                 Toast.show("Nenhum texto encontrado nesta área", symbol: "info.circle.fill", style: .info)
+                onRecognized?(nil)
                 return
             }
             let out = r.codes.isEmpty ? r.text : (r.lines.isEmpty ? r.codes.joined(separator: "\n") : r.codes.joined(separator: "\n") + "\n\n" + r.text)
+            onRecognized?(out)
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(out, forType: .string)
             if prefs.shutterSound { NSSound(named: "Pop")?.play() }

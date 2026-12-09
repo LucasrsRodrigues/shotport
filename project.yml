@@ -33,6 +33,10 @@ targets:
         NSMicrophoneUsageDescription: "O Shotport grava o seu microfone para narrar gravações de tela."
         NSCameraUsageDescription: "O Shotport mostra a sua câmera numa bolha durante gravações de tela."
         NSAudioCaptureUsageDescription: "O Shotport grava o som dos apps junto com a gravação de tela."
+        # Onda 10: links shotport:// (Ajustes › Avançado › Automação).
+        CFBundleURLTypes:
+          - CFBundleURLName: app.shotport.mac
+            CFBundleURLSchemes: [shotport]
     entitlements:
       path: App/Shotport.entitlements
       properties:

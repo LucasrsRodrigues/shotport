@@ -223,6 +223,30 @@ struct SettingsView: View {
 
     private var advanced: some View {
         VStack(alignment: .leading, spacing: 18) {
+            FormGroup("Automação") {
+                FormRow("Comandos por link", detail: "shotport://capture/area, /record/screen… (Raycast, Alfred, scripts)") {
+                    DSToggle("Links", isOn: $prefs.urlCommands)
+                }
+                FormRow("Devolver o arquivo a quem pediu", detail: "x-success recebe o caminho da captura (só esquemas de app, não sites)") {
+                    DSToggle("Retorno", isOn: $prefs.urlCallbacks).disabled(!prefs.urlCommands)
+                }
+                FormRow("Links disponíveis", detail: "Captura, gravação, Histórico e Ajustes") {
+                    Button("Copiar lista") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(ShotportLink.catalogText, forType: .string)
+                        Toast.show("Links copiados", symbol: "link")
+                    }.buttonStyle(DSButtonStyle(.secondary))
+                }
+                FormRow("App Atalhos e Spotlight", detail: "Capturar área, tela cheia, janela, texto; gravar e parar", last: true) {
+                    Button("Abrir Atalhos") {
+                        if let u = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.shortcuts") { NSWorkspace.shared.open(u) }
+                    }.buttonStyle(DSButtonStyle(.secondary))
+                }
+            }
+            FormGroup("Família Port") {
+                FormRow("Clipport", detail: "Capturas copiadas entram no histórico do Clipport sozinhas") { installed("app.clipport.mac") }
+                FormRow("Meetport", detail: "Pede capturas de slide por link e recebe o arquivo de volta", last: true) { installed("app.meetport.mac") }
+            }
             FormGroup("Histórico") {
                 FormRow("Guardar capturas por", last: true) {
                     Picker("Guardar", selection: $prefs.historyRetentionDays) {
@@ -239,6 +263,14 @@ struct SettingsView: View {
                 }
             }
         }
+    }
+
+    private func installed(_ bundleID: String) -> some View {
+        let ok = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) != nil
+        return Text(ok ? "Instalado" : "Não instalado").font(DS.Font.callout)
+            .foregroundStyle(ok ? DS.Label.primary : DS.Label.secondary)
+            .padding(.horizontal, 8).frame(height: 22)
+            .background(DS.Fill.control, in: RoundedRectangle(cornerRadius: DS.Radius.r6))
     }
 
     private func comingSoon(_ text: String) -> some View {

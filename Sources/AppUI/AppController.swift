@@ -40,14 +40,23 @@ public final class AppController {
         overlay = OverlayController(capture: capture, prefs: prefs)
     }
 
+    /// Para as App Intents (vivem no alvo do app e chegam por aqui).
+    public private(set) static weak var shared: AppController?
+    private var waiters: [(AutomationResult) -> Void] = []
+    private var waitTimeout: Task<Void, Never>?
+
     public func start() {
+        Self.shared = self
         statusItem = StatusItemController(app: self)
         for a in CaptureAction.allCases {
             KeyboardShortcuts.onKeyUp(for: a.shortcutName) { [weak self] in self?.perform(a) }
         }
-        capture.onError = { [weak self] msg in self?.showError(msg) }
+        capture.onError = { [weak self] msg in self?.showError(msg); self?.resolveAutomation(.failed(msg)) }
+        capture.onRecognized = { [weak self] text in self?.resolveAutomation(text.map { .text($0) } ?? .failed("Nenhum texto encontrado")) }
+        overlay.onCancel = { [weak self] in self?.resolveAutomation(.cancelled) }
         capture.onSaved = { [weak self] saved in
             guard let self else { return }
+            self.resolveAutomation(.file(saved.url))
             let item = self.history.add(file: saved.url, thumbnail: saved.thumbnail, kind: saved.kind, app: saved.app, mode: saved.mode,
                                         pixelSize: saved.pixelSize, date: saved.date, duration: saved.duration)
             if let item { self.historyIDs[saved.url] = item.id }
@@ -130,6 +139,64 @@ public final class AppController {
         curtainForCapture = false
         curtain.hide()
     }
+
+    // MARK: Automação (links shotport:// e App Intents, Onda 10)
+
+    /// Link `shotport://…` vindo do macOS (Raycast, Alfred, scripts, outro Port).
+    public func handle(_ url: URL) {
+        guard let link = ShotportLink.parse(url) else {
+            Toast.show("Link do Shotport desconhecido", symbol: "link", style: .warning); return
+        }
+        guard prefs.urlCommands else {
+            Toast.show("Comandos por link estão desligados (Ajustes › Avançado)", symbol: "link", style: .info); return
+        }
+        switch link.command {
+        case .stopRecording: if recording.state.isActive { recording.stop() }; return
+        case .settings: showSettings(); return
+        case .run(let action):
+            let back = prefs.urlCallbacks && (link.success != nil || link.error != nil || link.cancel != nil)
+            if back, link.returnsResult {
+                waitForResult(timeout: action == .recordScreen || action == .recordGIF ? 3 * 3600 : 600) { r in
+                    let target: URL? = switch r {
+                    case .file(let u): link.success.map { ShotportLink.callback($0, [URLQueryItem(name: "file", value: u.path)]) }
+                    case .text(let t): link.success.map { ShotportLink.callback($0, [URLQueryItem(name: "text", value: t)]) }
+                    case .cancelled: link.cancel ?? link.error.map { ShotportLink.callback($0, [URLQueryItem(name: "errorMessage", value: "Cancelado")]) }
+                    case .failed(let m): link.error.map { ShotportLink.callback($0, [URLQueryItem(name: "errorMessage", value: m)]) }
+                    }
+                    if let target { NSWorkspace.shared.open(target) }
+                }
+            }
+            perform(action)
+        }
+    }
+
+    /// Para as App Intents: executa a ação e espera a captura (ou o cancelamento).
+    public func performAndWait(_ action: CaptureAction) async -> AutomationResult {
+        await withCheckedContinuation { cont in
+            waitForResult(timeout: 600) { cont.resume(returning: $0) }
+            perform(action)
+        }
+    }
+
+    /// Só uma espera por vez: um pedido novo cancela o anterior.
+    private func waitForResult(timeout: Double, _ handler: @escaping (AutomationResult) -> Void) {
+        resolveAutomation(.cancelled)
+        waiters = [handler]
+        waitTimeout = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(timeout))
+            if !Task.isCancelled { self?.resolveAutomation(.cancelled) }
+        }
+    }
+
+    private func resolveAutomation(_ r: AutomationResult) {
+        guard !waiters.isEmpty else { return }
+        let w = waiters
+        waiters = []
+        waitTimeout?.cancel()
+        w.forEach { $0(r) }
+    }
+
+    public func stopRecording() { if recording.state.isActive { recording.stop() } }
 
     public func showHistory() {
         if historyWindow == nil {

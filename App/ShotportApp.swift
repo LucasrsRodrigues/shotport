@@ -19,6 +19,11 @@ final class ShotportApp: NSObject, NSApplicationDelegate {
         controller.start()
     }
 
+    /// Links shotport:// (Raycast, Alfred, scripts, outros Ports).
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for u in urls { controller.handle(u) }
+    }
+
     /// Abrir o app de novo (Finder, Spotlight) mostra os Ajustes, já que não há janela principal.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
         if !hasVisibleWindows { controller.showSettings() }
