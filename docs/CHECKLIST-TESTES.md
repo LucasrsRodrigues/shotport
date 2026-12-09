@@ -1,6 +1,6 @@
 # Shotport — checklist de testes (v1, Ondas 5–10)
 
-Tudo aqui foi feito em código e passa nos testes automáticos (108 testes), mas **ainda não foi usado à mão**. Marque `[x]` conforme for testando; anote o que falhar logo abaixo do item.
+Tudo aqui foi feito em código e passa nos testes automáticos (79 testes), mas **ainda não foi usado à mão**. Marque `[x]` conforme for testando; anote o que falhar logo abaixo do item.
 
 **Antes de começar**
 - Use o build de desenvolvimento (`./build.sh` e abrir `build/Build/Products/Debug/Shotport.app`). Ele fecha a cópia de `/Applications` (mesmo bundle id).
