@@ -41,6 +41,8 @@ public final class Preferences {
     public var recordCameraShape: String { didSet { d.set(recordCameraShape, forKey: "recordCameraShape") } }
     public var recordKeystrokes: Bool { didSet { d.set(recordKeystrokes, forKey: "recordKeystrokes") } }
     public var recordAllKeys: Bool { didSet { d.set(recordAllKeys, forKey: "recordAllKeys") } }
+    /// Onda 9: idioma de destino da tradução de área ("" = idioma do sistema).
+    public var translateTarget: String { didSet { d.set(translateTarget, forKey: "translateTarget") } }
     public var recordCountdown: Bool { didSet { d.set(recordCountdown, forKey: "recordCountdown") } }
     public var doNotDisturbWhileRecording: Bool { didSet { d.set(doNotDisturbWhileRecording, forKey: "doNotDisturbWhileRecording") } }
     public var hideDesktopIconsWhileCapturing: Bool { didSet { d.set(hideDesktopIconsWhileCapturing, forKey: "hideDesktopIconsWhileCapturing") } }
@@ -78,6 +80,7 @@ public final class Preferences {
         recordCameraShape = d.string(forKey: "recordCameraShape") ?? "circle"
         recordKeystrokes = bool("recordKeystrokes", false)
         recordAllKeys = bool("recordAllKeys", false)
+        translateTarget = d.string(forKey: "translateTarget") ?? ""
         hideDesktopIconsWhileCapturing = bool("hideDesktopIconsWhileCapturing", false)
         historyRetentionDays = int("historyRetentionDays", 30)
     }

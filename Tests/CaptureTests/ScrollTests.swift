@@ -103,4 +103,34 @@ enum SyntheticPage {
         s.add(f)
         if case .noChange = s.add(f) {} else { Issue.record("esperava noChange") }
     }
+
+    @Test func transposeSwapsAxes() throws {
+        let page = SyntheticPage.page(width: 300, height: 200)
+        let t = try #require(Transpose.image(page))
+        #expect(t.width == 200 && t.height == 300)
+        let a = SyntheticPage.normalized(page), b = SyntheticPage.normalized(t)
+        for (x, y) in [(0, 0), (45, 21), (299, 199), (120, 77)] {
+            let pa = (y * 300 + x) * 4, pb = (x * 200 + y) * 4
+            #expect(Array(a[pa..<pa + 4]) == Array(b[pb..<pb + 4]))
+        }
+        #expect(SyntheticPage.pixelsDiffer(try #require(Transpose.image(t)), page) == 0)
+    }
+
+    /// Página larga rolada para a direita, com barras fixas à esquerda e à direita.
+    @Test func reconstructsHorizontalScroll() throws {
+        let tall = SyntheticPage.page(width: 500, height: 4000)
+        let W = 900, side = 50, other = 30
+        var lefts = [0]
+        while lefts.last! < tall.height - W { lefts.append(min(tall.height - W, lefts.last! + 137 + lefts.count * 13)) }
+        let session = ScrollSession(axis: .horizontal)
+        for l in lefts {
+            let vertical = SyntheticPage.frame(of: tall, top: l, height: W, header: side, footer: other)
+            session.add(try #require(Transpose.image(vertical)))
+        }
+        let expected = try #require(Transpose.image(SyntheticPage.frame(of: tall, top: 0, height: tall.height, header: side, footer: other)))
+        let image = try #require(session.image)
+        #expect(session.stats.failed == 0)
+        #expect(image.width == expected.width && image.height == expected.height)
+        #expect(SyntheticPage.pixelsDiffer(image, expected) == 0)
+    }
 }

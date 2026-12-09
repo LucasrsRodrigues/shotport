@@ -1,5 +1,6 @@
 import AppKit
 import Annotation
+import Capture
 import DesignSystem
 import SwiftUI
 
@@ -72,6 +73,17 @@ enum FakeDesktop {
         m.markup = mk
         m.tool = background ? .background : .arrow
         if !background { m.selectedID = mk.annotations[2].id }
+        return m
+    }
+
+    /// Tela 15: três recortes da janela falsa.
+    static func combineModel() -> CombineModel {
+        let shot = windowShot()
+        let parts = [CGRect(x: 0, y: 0, width: 1840, height: 1200), CGRect(x: 0, y: 0, width: 1840, height: 700), CGRect(x: 300, y: 200, width: 1200, height: 1000)]
+        let items = zip(["Painel de login", "Token gerado", "Resposta 200"], parts).map { CombineModel.Item(name: $0, image: shot.cropping(to: $1)!) }
+        let m = CombineModel(items: items, scale: 2)
+        m.selected = m.items[1].id
+        m.preview = Combine.render(items.map(\.image), spec: m.spec, maxSide: 1600)
         return m
     }
 
@@ -173,7 +185,7 @@ struct ScrollScene: View {
             Representable { DimView(hole: CGRect(x: region.minX, y: 900 - region.maxY, width: region.width, height: region.height)) }
             ScrollHint(state: state).frame(width: 320, height: 44).offset(x: region.midX - 160, y: region.maxY - 60)
             ScrollPreview(state: state).frame(width: 170, height: region.height).offset(x: region.maxX + 12, y: region.minY)
-            ScrollBar(state: state, onAuto: { _ in }, onCancel: {}, onDone: {}).fixedSize()
+            ScrollBar(state: state, onAuto: { _ in }, onAxis: { _ in }, onCancel: {}, onDone: {}).fixedSize()
                 .frame(width: region.width).offset(x: region.minX, y: region.maxY + 2)
         }
         .frame(width: 1440, height: 900)
@@ -277,5 +289,29 @@ extension FakeDesktop {
         let img = scene.render(source: src, at: 14.2)
         let still = CIContext().createCGImage(img, from: CGRect(origin: .zero, size: m.project.canvasSize))
         return (m, still)
+    }
+}
+
+/// Tela 14: a área traduzida sobre a mesa falsa, com a barra embaixo. Sem a Translation (o snapshot
+/// não baixa idiomas): os blocos do Vision são redesenhados com textos fixos, para conferir o layout.
+struct TranslateScene: View {
+    var body: some View {
+        let region = CGRect(x: 300, y: 250, width: 660, height: 330)
+        let desk = FakeDesktop.image()
+        let crop = desk.cropping(to: CGRect(x: region.minX * 2, y: region.minY * 2, width: region.width * 2, height: region.height * 2))!
+        let state = TranslateState()
+        let blocks = TranslationLayout.blocksSync(in: crop)
+        let texts = blocks.map { "[pt] " + $0.text }
+        state.original = crop; state.scale = 2; state.blocks = blocks; state.texts = texts
+        state.translated = TranslationLayout.render(crop, blocks: blocks, translations: texts)
+        state.source = Locale.Language(identifier: "en"); state.target = Locale.Language(identifier: "pt"); state.phase = .done
+        return ZStack(alignment: .topLeading) {
+            Image(nsImage: NSImage(cgImage: desk, size: CGSize(width: 1440, height: 900))).resizable()
+            Representable { ClickDimView(hole: CGRect(x: region.minX, y: 900 - region.maxY, width: region.width, height: region.height)) }
+            TranslateArea(state: state, onResult: { _ in }).frame(width: region.width, height: region.height).offset(x: region.minX, y: region.minY)
+            TranslateBar(state: state, onTarget: { _ in }, onPin: {}, onCopy: {}).fixedSize()
+                .frame(width: region.width).offset(x: region.minX, y: region.maxY + 2)
+        }
+        .frame(width: 1440, height: 900)
     }
 }

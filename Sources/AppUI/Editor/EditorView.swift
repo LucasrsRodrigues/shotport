@@ -64,7 +64,7 @@ struct EditorView: View {
             sep
             group([.pixelate, .blur, .spotlight])
             sep
-            group([.crop, .background])
+            group([.crop, .background, .measure])
             sep
             Button(action: model.undo) { toolIcon("arrow.uturn.backward", active: false) }
                 .buttonStyle(.plain).disabled(!model.canUndo).opacity(model.canUndo ? 1 : 0.35)
@@ -73,6 +73,8 @@ struct EditorView: View {
                 .buttonStyle(.plain).disabled(!model.canRedo).opacity(model.canRedo ? 1 : 0.35)
                 .keyboardShortcut("z", modifiers: [.command, .shift]).help("Refazer (⇧⌘Z)")
             Spacer()
+            Button { model.showRulers.toggle() } label: { toolIcon("squareshape.split.2x2.dotted", active: model.showRulers) }
+                .buttonStyle(.plain).keyboardShortcut("r", modifiers: .command).help("Réguas (⌘R)")
         }
         .padding(.horizontal, 12).frame(height: 40)
     }
@@ -109,6 +111,10 @@ struct EditorView: View {
     }
 
     private var hint: String {
+        if model.tool == .measure {
+            let n = model.guidesX.count + model.guidesY.count
+            return "Medindo" + (n > 0 ? " · \(n) \(n == 1 ? "guia" : "guias")" : "") + " · a captura tem \(Int(model.markup.scale)) px por ponto"
+        }
         if model.markup.background != nil {
             let s = model.outputSize
             return "Saída \(Int(s.width)) × \(Int(s.height)) px · fundo lembrado para a próxima captura"
@@ -137,6 +143,7 @@ struct EditorInspector: View {
                 switch model.tool {
                 case .background: BackgroundPanel(model: model)
                 case .crop: cropPanel
+                case .measure: measurePanel
                 default: stylePanel
                 }
             }
@@ -147,6 +154,46 @@ struct EditorInspector: View {
     }
 
     private var kindTool: Tool { model.styleTool }
+
+    @ViewBuilder private var measurePanel: some View {
+        Text("Medir").font(DS.Font.title3).foregroundStyle(DS.Label.primary)
+        VStack(spacing: 10) {
+            if let m = model.measure, let d = model.distances {
+                measureRow("Seleção", m.width == 0 || m.height == 0 ? model.measureText(max(m.width, m.height))
+                           : "\(Measure.format(m.width, unit: model.measureUnit, scale: model.markup.scale)) × \(model.measureText(m.height))")
+                measureRow("Até a esquerda", model.measureText(d.left))
+                measureRow("Até o topo", model.measureText(d.top))
+                measureRow("Até a direita", model.measureText(d.right))
+                measureRow("Até a base", model.measureText(d.bottom))
+            } else {
+                Text("Arraste na imagem para medir. ⇧ trava numa linha reta.")
+                    .font(DS.Font.callout).foregroundStyle(DS.Label.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        HStack {
+            Text("Unidade").font(DS.Font.body).foregroundStyle(DS.Label.primary)
+            Spacer()
+            SegPicker(options: [(Measure.Unit.px, "px"), (.pt, "pt")], selection: $model.measureUnit)
+        }
+        toggleRow("Réguas (⌘R)", isOn: $model.showRulers)
+        if !model.guidesX.isEmpty || !model.guidesY.isEmpty {
+            HStack {
+                let n = model.guidesX.count + model.guidesY.count
+                Text("\(n) \(n == 1 ? "guia" : "guias")").font(DS.Font.body).foregroundStyle(DS.Label.primary)
+                Spacer()
+                Button("Apagar") { model.guidesX = []; model.guidesY = [] }.buttonStyle(DSButtonStyle(.secondary))
+            }
+        }
+        info("M medir · ⇧ trava o eixo · ⌥ distâncias · C copia a cor da lupa · arraste da régua para criar guia (de volta para apagar). Nada disso entra na imagem.")
+    }
+
+    private func measureRow(_ title: String, _ value: String) -> some View {
+        HStack {
+            Text(title).font(DS.Font.body).foregroundStyle(DS.Label.primary)
+            Spacer()
+            Text(verbatim: value).font(DS.Font.monoSmall).foregroundStyle(DS.Label.secondary)
+        }
+    }
 
     @ViewBuilder private var stylePanel: some View {
         Text(model.selected == nil && model.tool == .select ? "Seleção" : kindTool.title).font(DS.Font.title3).foregroundStyle(DS.Label.primary)

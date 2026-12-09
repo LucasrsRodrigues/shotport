@@ -15,12 +15,14 @@ final class ScrollState {
     var screens: Double = 1
     var hint: Hint = .start
     var auto = false
+    /// Escolhido antes de rolar; trocar recomeça a junção.
+    var axis: ScrollAxis = .vertical
     /// Altura da janela visível em relação à imagem unida (para o viewport da prévia).
     var viewportFraction: Double = 1
     var hintText: String? {
         switch hint {
-        case .start: "Role devagar — ou ative Auto"
-        case .reversed: "Volte para baixo"
+        case .start: axis == .vertical ? "Role devagar — ou ative Auto" : "Role para a direita — ou ative Auto"
+        case .reversed: axis == .vertical ? "Volte para baixo" : "Volte para a direita"
         case .tooFast: "Role mais devagar"
         case .none: nil
         }
@@ -29,7 +31,8 @@ final class ScrollState {
 
 /// Junta os quadros fora da main thread (≈5 ms por quadro com a busca por linhas).
 actor ScrollWorker {
-    private let session = ScrollSession(maxHeight: 30_000)
+    private let session: ScrollSession
+    init(axis: ScrollAxis = .vertical) { session = ScrollSession(maxHeight: 30_000, axis: axis) }
 
     struct Update: Sendable {
         var result: StitchResult
@@ -41,17 +44,19 @@ actor ScrollWorker {
 
     func add(_ frame: CGImage) -> Update {
         let r = session.add(frame)
+        // `session.height` é o comprimento ao longo da rolagem (largura, no horizontal).
         return Update(result: r, width: frame.width, height: session.height, failed: session.stats.failed, isFull: session.isFull)
     }
 
     func image() -> CGImage? { session.image }
     func failures() -> Int { session.stats.failed }
 
-    /// Prévia reduzida (largura fixa) — a imagem inteira pode passar de 30 mil linhas.
+    /// Prévia reduzida (largura fixa no vertical, altura fixa no horizontal) — a imagem pode passar de 30 mil linhas.
     func preview(width: Int) -> CGImage? {
         guard let img = session.image else { return nil }
-        let k = Double(width) / Double(img.width)
+        let k = session.axis == .vertical ? Double(width) / Double(img.width) : Double(width) / Double(img.height)
         let h = max(1, Int(Double(img.height) * k))
+        let width = max(1, Int(Double(img.width) * k))
         guard let ctx = CGContext(data: nil, width: width, height: h, bitsPerComponent: 8, bytesPerRow: 0,
                                   space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue) else { return nil }
         ctx.interpolationQuality = .medium
@@ -90,7 +95,7 @@ final class ScrollCaptureController {
         self.rect = rect.integral
         self.display = display
         self.app = app
-        worker = ScrollWorker()
+        worker = ScrollWorker(axis: state.axis)
         state.preview = nil; state.hint = .start; state.auto = false; state.screens = 1
         state.pixelWidth = Int(rect.width * display.scale); state.pixelHeight = Int(rect.height * display.scale)
         isRunning = true
@@ -127,9 +132,10 @@ final class ScrollCaptureController {
             case .reversedScroll: state.hint = .reversed
             case .alignmentFailed: state.hint = .tooFast
             }
-            state.pixelHeight = u.height
-            state.screens = Double(u.height) / Double(max(1, frame.height))
-            state.viewportFraction = Double(frame.height) / Double(max(1, u.height))
+            let along = state.axis == .vertical ? frame.height : frame.width
+            if state.axis == .vertical { state.pixelHeight = u.height } else { state.pixelWidth = u.height; state.pixelHeight = frame.height }
+            state.screens = Double(u.height) / Double(max(1, along))
+            state.viewportFraction = Double(along) / Double(max(1, u.height))
             if Date().timeIntervalSince(lastPreview) > 0.1 {
                 lastPreview = Date()
                 state.preview = await worker.preview(width: 320)
@@ -155,12 +161,14 @@ final class ScrollCaptureController {
         guard on else { return }
         stillFrames = 0
         let center = CGPoint(x: rect.midX, y: rect.midY)
-        let step = Int32(max(40, rect.height / 2))
+        let horizontal = state.axis == .horizontal
+        let step = Int32(max(40, (horizontal ? rect.width : rect.height) / 2))
         autoTask = Task { @MainActor [weak self] in
             CGWarpMouseCursorPosition(center)
             try? await Task.sleep(for: .milliseconds(150))
             while let self, self.state.auto, self.isRunning, !Task.isCancelled {
-                if let ev = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: -step, wheel2: 0, wheel3: 0) {
+                if let ev = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2,
+                                     wheel1: horizontal ? 0 : -step, wheel2: horizontal ? -step : 0, wheel3: 0) {
                     ev.location = center
                     ev.post(tap: .cghidEventTap)
                 }
@@ -193,6 +201,17 @@ final class ScrollCaptureController {
     func cancel() {
         guard isRunning else { return }
         stop()
+    }
+
+    /// Trocar o eixo descarta o que já foi juntado (a pessoa escolhe antes de rolar).
+    func setAxis(_ axis: ScrollAxis) {
+        guard axis != state.axis else { return }
+        setAuto(false)
+        state.axis = axis
+        worker = ScrollWorker(axis: axis)
+        stillFrames = 0
+        state.preview = nil; state.hint = .start; state.screens = 1
+        if let display { state.pixelWidth = Int(rect.width * display.scale); state.pixelHeight = Int(rect.height * display.scale) }
     }
 
     private func stop() {
@@ -233,6 +252,7 @@ final class ScrollCaptureController {
         panels.append(hintPanel)
 
         let bar = NSHostingView(rootView: ScrollBar(state: state, onAuto: { [weak self] in self?.setAuto($0) },
+                                                    onAxis: { [weak self] in self?.setAxis($0) },
                                                     onCancel: { [weak self] in self?.cancel() }, onDone: { [weak self] in self?.finish() }))
         let bs = bar.fittingSize
         var by = region.minY - bs.height - 6
@@ -287,7 +307,14 @@ struct ScrollPreview: View {
             Text("Prévia").font(DS.Font.footnote).foregroundStyle(DS.Label.secondary)
             GeometryReader { geo in
                 ZStack(alignment: .bottom) {
-                    if let img = state.preview {
+                    if let img = state.preview, state.axis == .horizontal {
+                        // Faixa larga: mostra o fim (à direita), centralizada na altura.
+                        let w = geo.size.width
+                        let h = min(geo.size.height, w * CGFloat(img.height) / CGFloat(img.width))
+                        Image(decorative: img, scale: 1).resizable().aspectRatio(contentMode: .fit)
+                            .frame(width: w, height: h)
+                            .frame(width: geo.size.width, height: geo.size.height, alignment: .center)
+                    } else if let img = state.preview {
                         let ratio = CGFloat(img.height) / CGFloat(img.width)
                         let h = geo.size.width * ratio
                         // Mostra o fim (o que acabou de entrar); o viewport accent marca a tela atual.
@@ -317,7 +344,9 @@ struct ScrollHint: View {
         ZStack {
             if let t = state.hintText {
                 HStack(spacing: 6) {
-                    Image(systemName: state.hint == .reversed ? "arrow.down" : state.hint == .tooFast ? "tortoise.fill" : "chevron.down")
+                    Image(systemName: state.hint == .tooFast ? "tortoise.fill"
+                          : state.axis == .vertical ? (state.hint == .reversed ? "arrow.down" : "chevron.down")
+                          : (state.hint == .reversed ? "arrow.right" : "chevron.right"))
                         .font(.system(size: 10, weight: .bold))
                     Text(t).font(DS.Font.callout)
                 }
@@ -335,10 +364,14 @@ struct ScrollHint: View {
 struct ScrollBar: View {
     @Bindable var state: ScrollState
     var onAuto: (Bool) -> Void
+    var onAxis: (ScrollAxis) -> Void
     var onCancel: () -> Void
     var onDone: () -> Void
     var body: some View {
         HStack(spacing: 10) {
+            SegPicker(options: [(ScrollAxis.vertical, "↕"), (.horizontal, "↔")],
+                      selection: Binding(get: { state.axis }, set: onAxis))
+                .help("Direção da rolagem: para baixo ou para a direita")
             HStack(spacing: 6) {
                 Text("Auto").font(DS.Font.callout).foregroundStyle(DS.Label.primary)
                 DSToggle("Auto", isOn: Binding(get: { state.auto }, set: { onAuto($0) }))

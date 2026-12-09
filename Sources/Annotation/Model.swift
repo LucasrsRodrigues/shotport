@@ -20,7 +20,7 @@ public struct RGBA: Codable, Hashable, Sendable {
 
 /// Ferramentas da barra (tela 05 item 1) com a tecla de uma letra.
 public enum Tool: String, Codable, CaseIterable, Sendable {
-    case select, arrow, rect, ellipse, line, text, pen, highlighter, counter, pixelate, blur, spotlight, crop, background
+    case select, arrow, rect, ellipse, line, text, pen, highlighter, counter, pixelate, blur, spotlight, crop, background, measure
 
     public var key: Character {
         switch self {
@@ -38,6 +38,7 @@ public enum Tool: String, Codable, CaseIterable, Sendable {
         case .spotlight: "s"
         case .crop: "c"
         case .background: "b"
+        case .measure: "m"
         }
     }
 
@@ -57,6 +58,7 @@ public enum Tool: String, Codable, CaseIterable, Sendable {
         case .spotlight: "Spotlight"
         case .crop: "Recortar"
         case .background: "Fundo"
+        case .measure: "Medir"
         }
     }
 
@@ -76,6 +78,7 @@ public enum Tool: String, Codable, CaseIterable, Sendable {
         case .spotlight: "sun.max"
         case .crop: "crop"
         case .background: "square.3.layers.3d"
+        case .measure: "ruler"
         }
     }
 

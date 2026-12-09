@@ -5,7 +5,7 @@ import SwiftUI
 
 /// Modos do HUD All-in-One (tela 02 item 5, teclas 1–7).
 public enum OverlayMode: Int, CaseIterable, Sendable {
-    case area = 1, window, fullscreen, scrolling, timer, text, record
+    case area = 1, window, fullscreen, scrolling, timer, text, record, translate
 
     var title: String {
         switch self {
@@ -16,6 +16,7 @@ public enum OverlayMode: Int, CaseIterable, Sendable {
         case .timer: "Timer"
         case .text: "Texto"
         case .record: "Gravar"
+        case .translate: "Traduzir"
         }
     }
 
@@ -28,6 +29,7 @@ public enum OverlayMode: Int, CaseIterable, Sendable {
         case .timer: "timer"
         case .text: "text.viewfinder"
         case .record: "record.circle"
+        case .translate: "translate"
         }
     }
 
@@ -37,11 +39,12 @@ public enum OverlayMode: Int, CaseIterable, Sendable {
         case .area, .window, .fullscreen, .timer: 2
         case .scrolling, .text: 4
         case .record: 5
+        case .translate: 9
         }
     }
 
     var isAvailable: Bool { wave <= AppController.currentWave }
-    var usesSelection: Bool { self == .area || self == .timer || self == .text || self == .scrolling || self == .record }
+    var usesSelection: Bool { self == .area || self == .timer || self == .text || self == .scrolling || self == .record || self == .translate }
 }
 
 /// Overlay de seleção (tela 02): um painel por monitor, seleção de área com alças, modo Janela,
@@ -220,6 +223,12 @@ final class OverlayController {
             let image = frozenCrop(rect, display)
             closeForCapture()
             if let image { capture.recognize(image) } else { capture.recognizeRect(rect, on: display) }
+        case .translate:
+            guard let rect = selection.flatMap({ $0.width >= 8 && $0.height >= 8 ? $0 : nil }),
+                  let display = ScreenGeometry.display(for: rect, in: displays) else { NSSound.beep(); return }
+            let image = frozenCrop(rect, display)
+            closeForCapture()
+            onTranslate(image, rect, display, app)
         case .scrolling:
             guard let rect = selection.flatMap({ $0.width >= 40 && $0.height >= 40 ? $0 : nil }),
                   let display = ScreenGeometry.display(for: rect, in: displays) else { NSSound.beep(); return }
@@ -242,6 +251,8 @@ final class OverlayController {
 
     /// A captura com rolagem tem seu próprio controlador (a pessoa precisa rolar o app de baixo).
     @ObservationIgnored var onScrolling: (CGRect, DisplayInfo, String?) -> Void = { _, _, _ in }
+    /// Tradução de área (tela 14): a imagem congelada, se houver; senão o controlador captura.
+    @ObservationIgnored var onTranslate: (CGImage?, CGRect, DisplayInfo, String?) -> Void = { _, _, _, _ in }
 
     /// Com "Congelar a tela" ligado a captura sai da foto congelada (o que a pessoa viu).
     private func frozenCrop(_ rect: CGRect, _ display: DisplayInfo) -> CGImage? {

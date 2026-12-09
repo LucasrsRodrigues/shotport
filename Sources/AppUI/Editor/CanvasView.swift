@@ -17,7 +17,12 @@ final class CanvasView: NSView, NSTextViewDelegate {
         case cropNew(start: CGPoint)
         case cropMove(start: CGPoint, rect: CGRect)
         case cropHandle(Int, rect: CGRect)
+        case measuring(start: CGPoint)
+        case guide(vertical: Bool, index: Int)
     }
+    private let rulerWidth: CGFloat = 20
+    private static let measureRed = NSColor(srgbRed: 1, green: 0.176, blue: 0.333, alpha: 1)
+    private static let guideBlue = NSColor(srgbRed: 0.04, green: 0.52, blue: 1, alpha: 1)
     private var gesture: Gesture = .none
     private var textView: NSTextView?
 
@@ -36,7 +41,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseMoved, .activeInKeyWindow, .inVisibleRect, .cursorUpdate], owner: self))
+        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect, .cursorUpdate], owner: self))
     }
 
     // MARK: Geometria
@@ -102,6 +107,139 @@ final class CanvasView: NSView, NSTextViewDelegate {
 
         if model.tool == .crop, let c = model.cropDraft { drawCrop(toView(c), in: ctx, full: toView(CGRect(origin: .zero, size: model.imageSize))) }
         if let a = model.selected, model.editingTextID != a.id { drawSelection(a, ctx: ctx) }
+        drawGuides(ctx)
+        if let m = model.measure { drawMeasure(m, ctx: ctx) }
+        if model.tool == .measure, let c = model.cursor { drawLoupe(c, ctx: ctx) }
+        if model.showRulers { drawRulers(ctx) }
+    }
+
+    // MARK: Medidas (tela 16): réguas, guias, caixa medida, distâncias com ⌥ e lupa
+
+    private func pill(_ text: String, center: CGPoint, color: NSColor, ctx: CGContext) {
+        let s = NSAttributedString(string: text, attributes: [.font: NSFont.systemFont(ofSize: 10, weight: .semibold), .foregroundColor: NSColor.white])
+        let size = s.size()
+        let box = CGRect(x: center.x - size.width / 2 - 5, y: center.y - size.height / 2 - 2, width: size.width + 10, height: size.height + 4).integral
+        color.setFill()
+        NSBezierPath(roundedRect: box, xRadius: 4, yRadius: 4).fill()
+        s.draw(at: CGPoint(x: box.minX + 5, y: box.minY + 2))
+    }
+
+    private func drawGuides(_ ctx: CGContext) {
+        guard !model.guidesX.isEmpty || !model.guidesY.isEmpty else { return }
+        ctx.saveGState()
+        ctx.setStrokeColor(Self.guideBlue.cgColor); ctx.setLineWidth(1)
+        for x in model.guidesX { let v = toView(CGPoint(x: x, y: 0)).x.rounded() + 0.5; ctx.move(to: CGPoint(x: v, y: 0)); ctx.addLine(to: CGPoint(x: v, y: bounds.height)) }
+        for y in model.guidesY { let v = toView(CGPoint(x: 0, y: y)).y.rounded() + 0.5; ctx.move(to: CGPoint(x: 0, y: v)); ctx.addLine(to: CGPoint(x: bounds.width, y: v)) }
+        ctx.strokePath()
+        ctx.restoreGState()
+    }
+
+    private func drawMeasure(_ m: CGRect, ctx: CGContext) {
+        let r = toView(m)
+        ctx.saveGState()
+        ctx.setFillColor(Self.measureRed.withAlphaComponent(0.08).cgColor); ctx.fill(r)
+        ctx.setStrokeColor(Self.measureRed.cgColor); ctx.setLineWidth(1); ctx.setLineDash(phase: 0, lengths: [4, 3])
+        if m.width == 0 || m.height == 0 { ctx.move(to: r.origin); ctx.addLine(to: CGPoint(x: r.maxX, y: r.maxY)); ctx.strokePath() }
+        else { ctx.stroke(r.insetBy(dx: 0.5, dy: 0.5)) }
+        ctx.restoreGState()
+        let label = m.width == 0 || m.height == 0 ? model.measureText(max(m.width, m.height))
+            : "\(Measure.format(m.width, unit: model.measureUnit, scale: model.markup.scale)) × \(model.measureText(m.height))"
+        pill(label, center: CGPoint(x: r.midX, y: r.maxY + 14), color: Self.measureRed, ctx: ctx)
+        guard model.optionHeld, let d = model.distances else { return }
+        // ⌥: linhas até a borda da imagem (ou guia) com o valor no meio.
+        let segs: [(CGPoint, CGPoint, CGFloat)] = [
+            (CGPoint(x: m.minX - d.left, y: m.midY), CGPoint(x: m.minX, y: m.midY), d.left),
+            (CGPoint(x: m.maxX, y: m.midY), CGPoint(x: m.maxX + d.right, y: m.midY), d.right),
+            (CGPoint(x: m.midX, y: m.minY - d.top), CGPoint(x: m.midX, y: m.minY), d.top),
+            (CGPoint(x: m.midX, y: m.maxY), CGPoint(x: m.midX, y: m.maxY + d.bottom), d.bottom),
+        ]
+        ctx.saveGState()
+        ctx.setStrokeColor(Self.measureRed.cgColor); ctx.setLineWidth(1)
+        for (a, b, v) in segs where v > 0 {
+            let va = toView(a), vb = toView(b)
+            ctx.move(to: va); ctx.addLine(to: vb); ctx.strokePath()
+            pill(Measure.format(v, unit: model.measureUnit, scale: model.markup.scale), center: CGPoint(x: (va.x + vb.x) / 2, y: (va.y + vb.y) / 2), color: Self.measureRed, ctx: ctx)
+        }
+        ctx.restoreGState()
+    }
+
+    /// Lupa 8× com grade de pixels, coordenada e hex; C copia a cor.
+    private func drawLoupe(_ p: CGPoint, ctx: CGContext) {
+        guard let rgb = model.color(at: p) else { return }
+        let n = 15, cell: CGFloat = 8, d = CGFloat(n) * cell
+        let v = toView(p)
+        var o = CGPoint(x: v.x + 24, y: v.y + 24)
+        if o.x + d > bounds.maxX - 8 { o.x = v.x - 24 - d }
+        if o.y + d + 26 > bounds.maxY - 8 { o.y = v.y - 24 - d - 26 }
+        let circle = CGRect(origin: o, size: CGSize(width: d, height: d))
+        let px = Int(p.x.rounded(.down)), py = Int(p.y.rounded(.down))
+        ctx.saveGState()
+        ctx.setShadow(offset: CGSize(width: 0, height: 4), blur: 14, color: CGColor(gray: 0, alpha: 0.3))
+        ctx.setFillColor(CGColor(gray: 1, alpha: 1)); ctx.fillEllipse(in: circle)
+        ctx.restoreGState()
+        ctx.saveGState()
+        ctx.addEllipse(in: circle); ctx.clip()
+        if let crop = model.image.cropping(to: CGRect(x: px - n / 2, y: py - n / 2, width: n, height: n)) {
+            // A área pode sair da imagem perto das bordas: posiciona o recorte pelo canto que existe.
+            let x0 = max(0, px - n / 2), y0 = max(0, py - n / 2)
+            let dst = CGRect(x: o.x + CGFloat(x0 - (px - n / 2)) * cell, y: o.y + CGFloat(y0 - (py - n / 2)) * cell,
+                             width: CGFloat(crop.width) * cell, height: CGFloat(crop.height) * cell)
+            ctx.interpolationQuality = .none
+            ctx.saveGState(); ctx.translateBy(x: dst.minX, y: dst.maxY); ctx.scaleBy(x: 1, y: -1)
+            ctx.draw(crop, in: CGRect(origin: .zero, size: dst.size)); ctx.restoreGState()
+        }
+        ctx.setStrokeColor(CGColor(gray: 0, alpha: 0.08)); ctx.setLineWidth(0.5)
+        for i in 1..<n {
+            let k = CGFloat(i) * cell
+            ctx.move(to: CGPoint(x: o.x + k, y: o.y)); ctx.addLine(to: CGPoint(x: o.x + k, y: o.y + d))
+            ctx.move(to: CGPoint(x: o.x, y: o.y + k)); ctx.addLine(to: CGPoint(x: o.x + d, y: o.y + k))
+        }
+        ctx.strokePath()
+        ctx.setStrokeColor(CGColor(gray: 0, alpha: 1)); ctx.setLineWidth(1.5)
+        ctx.stroke(CGRect(x: o.x + CGFloat(n / 2) * cell, y: o.y + CGFloat(n / 2) * cell, width: cell, height: cell))
+        ctx.restoreGState()
+        ctx.setStrokeColor(CGColor(gray: 1, alpha: 1)); ctx.setLineWidth(3); ctx.strokeEllipse(in: circle.insetBy(dx: 1.5, dy: 1.5))
+        let hex = Measure.hex(r: rgb.0, g: rgb.1, b: rgb.2)
+        pill("\(px), \(py)  ·  \(hex)  ·  C copia", center: CGPoint(x: circle.midX, y: circle.maxY + 14), color: NSColor(white: 0.11, alpha: 0.92), ctx: ctx)
+    }
+
+    private func drawRulers(_ ctx: CGContext) {
+        let w = rulerWidth
+        DS.Background.sidebar.nsColor.setFill()
+        CGRect(x: 0, y: 0, width: bounds.width, height: w).fill()
+        CGRect(x: 0, y: 0, width: w, height: bounds.height).fill()
+        DS.separator.nsColor.setFill()
+        CGRect(x: 0, y: w - 1, width: bounds.width, height: 1).fill()
+        CGRect(x: w - 1, y: 0, width: 1, height: bounds.height).fill()
+        let step = Measure.rulerStep(zoom: zoom)
+        let minor = step * zoom / 5 >= 6 ? step / 5 : step
+        let tick = NSColor.tertiaryLabelColor, text = NSColor.secondaryLabelColor
+        let font = NSFont.monospacedDigitSystemFont(ofSize: 8, weight: .regular)
+        func ticks(horizontal: Bool) {
+            let a = toImage(CGPoint(x: w, y: w)), b = toImage(CGPoint(x: bounds.width, y: bounds.height))
+            let lo = horizontal ? a.x : a.y, hi = horizontal ? b.x : b.y
+            var v = (lo / minor).rounded(.down) * minor
+            while v <= hi {
+                let major = v.truncatingRemainder(dividingBy: step) == 0
+                let pos = horizontal ? toView(CGPoint(x: v, y: 0)).x : toView(CGPoint(x: 0, y: v)).y
+                if pos >= w {
+                    let len: CGFloat = major ? 10 : 4
+                    tick.setFill()
+                    (horizontal ? CGRect(x: pos.rounded(), y: w - len, width: 1, height: len) : CGRect(x: w - len, y: pos.rounded(), width: len, height: 1)).fill()
+                    if major {
+                        let s = NSAttributedString(string: Measure.format(v, unit: model.measureUnit, scale: model.markup.scale), attributes: [.font: font, .foregroundColor: text])
+                        if horizontal { s.draw(at: CGPoint(x: pos + 3, y: 1)) }
+                        else {
+                            ctx.saveGState(); ctx.translateBy(x: 1, y: pos - 3); ctx.rotate(by: -.pi / 2)
+                            s.draw(at: .zero); ctx.restoreGState()
+                        }
+                    }
+                }
+                v += minor
+            }
+        }
+        ticks(horizontal: true)
+        ticks(horizontal: false)
     }
 
     private func drawChecker(_ r: CGRect, ctx: CGContext) {
@@ -164,9 +302,30 @@ final class CanvasView: NSView, NSTextViewDelegate {
     // MARK: Cursor
 
     override func cursorUpdate(with event: NSEvent) { updateCursor(convert(event.locationInWindow, from: nil)) }
-    override func mouseMoved(with event: NSEvent) { updateCursor(convert(event.locationInWindow, from: nil)) }
+    override func mouseMoved(with event: NSEvent) {
+        let v = convert(event.locationInWindow, from: nil)
+        if model.tool == .measure { model.cursor = toImage(v); needsDisplay = true }
+        updateCursor(v)
+    }
+    override func mouseExited(with event: NSEvent) {
+        if model.cursor != nil { model.cursor = nil; needsDisplay = true }
+    }
+    override func flagsChanged(with event: NSEvent) {
+        model.optionHeld = event.modifierFlags.contains(.option)
+        super.flagsChanged(with: event)
+    }
+
+    /// Guia sob o ponto da vista (4 pt de tolerância): (vertical?, índice).
+    private func guideHit(_ v: CGPoint) -> (Bool, Int)? {
+        if let i = model.guidesX.firstIndex(where: { abs(toView(CGPoint(x: $0, y: 0)).x - v.x) <= 4 }) { return (true, i) }
+        if let i = model.guidesY.firstIndex(where: { abs(toView(CGPoint(x: 0, y: $0)).y - v.y) <= 4 }) { return (false, i) }
+        return nil
+    }
 
     private func updateCursor(_ v: CGPoint) {
+        if model.showRulers, v.x < rulerWidth || v.y < rulerWidth { NSCursor.arrow.set(); return }
+        if model.showRulers, let (vertical, _) = guideHit(v) { (vertical ? NSCursor.resizeLeftRight : NSCursor.resizeUpDown).set(); return }
+        if model.tool == .measure { NSCursor.crosshair.set(); return }
         let p = toImage(v)
         if let a = model.selected, a.handles.contains(where: { hypot($0.1.x - p.x, $0.1.y - p.y) <= tolerance + 2 }) { NSCursor.pointingHand.set(); return }
         if let hit = model.markup.hit(p, tol: tolerance), model.tool == .select || hit.id == model.selectedID { NSCursor.openHand.set(); return }
@@ -179,7 +338,21 @@ final class CanvasView: NSView, NSTextViewDelegate {
     override func mouseDown(with e: NSEvent) {
         window?.makeFirstResponder(self)
         if textView != nil { endEditing() }
-        let p = toImage(convert(e.locationInWindow, from: nil))
+        let v = convert(e.locationInWindow, from: nil)
+        let p = toImage(v)
+
+        // Réguas: arrastar delas cria uma guia; arrastar uma guia a move.
+        if model.showRulers {
+            if v.y < rulerWidth, v.x >= rulerWidth { model.guidesY.append(p.y.rounded()); gesture = .guide(vertical: false, index: model.guidesY.count - 1); return }
+            if v.x < rulerWidth, v.y >= rulerWidth { model.guidesX.append(p.x.rounded()); gesture = .guide(vertical: true, index: model.guidesX.count - 1); return }
+            if let (vertical, i) = guideHit(v) { gesture = .guide(vertical: vertical, index: i); return }
+        }
+        if model.tool == .measure {
+            let q = CGPoint(x: min(max(p.x, 0), model.imageSize.width), y: min(max(p.y, 0), model.imageSize.height))
+            gesture = .measuring(start: q)
+            model.measure = Measure.rect(from: q, to: q, straight: false)
+            return
+        }
 
         if model.tool == .crop {
             guard let c = model.cropDraft else { gesture = .cropNew(start: p); return }
@@ -226,6 +399,13 @@ final class CanvasView: NSView, NSTextViewDelegate {
         let shift = e.modifierFlags.contains(.shift)
         switch gesture {
         case .none: break
+        case .measuring(let s):
+            let q = CGPoint(x: min(max(p.x, 0), model.imageSize.width), y: min(max(p.y, 0), model.imageSize.height))
+            model.measure = Measure.rect(from: s, to: q, straight: shift)
+            model.cursor = q
+        case .guide(let vertical, let i):
+            if vertical, model.guidesX.indices.contains(i) { model.guidesX[i] = p.x.rounded() }
+            if !vertical, model.guidesY.indices.contains(i) { model.guidesY[i] = p.y.rounded() }
         case .creating(let id):
             update(id) { a in
                 switch a.kind {
@@ -263,6 +443,13 @@ final class CanvasView: NSView, NSTextViewDelegate {
             }
             if tiny { model.dropCheckpoint(); model.selectedID = nil }
         }
+        if case .guide(let vertical, let i) = gesture {
+            // Solta de volta na régua: apaga a guia.
+            let v = convert(e.locationInWindow, from: nil)
+            if vertical, v.x < rulerWidth, model.guidesX.indices.contains(i) { model.guidesX.remove(at: i) }
+            if !vertical, v.y < rulerWidth, model.guidesY.indices.contains(i) { model.guidesY.remove(at: i) }
+        }
+        if case .measuring = gesture, let m = model.measure, m.width < 1, m.height < 1 { model.measure = nil }
         gesture = .none
         updateCursor(convert(e.locationInWindow, from: nil))
     }
@@ -281,6 +468,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
         switch e.keyCode {
         case 51, 117: model.deleteSelected(); return                          // ⌫ / Delete
         case 53:                                                              // Esc
+            if model.tool == .measure, model.measure != nil { model.measure = nil; return }
             if model.tool == .crop { model.tool = .select } else { model.selectedID = nil }
             return
         case 36, 76: if model.tool == .crop { model.applyCrop() }; return       // Return
@@ -291,6 +479,15 @@ final class CanvasView: NSView, NSTextViewDelegate {
         default: break
         }
         if flags == [.command], e.charactersIgnoringModifiers == "d" { model.duplicateSelected(); return }
+        // Medir: C copia a cor sob o cursor (em vez de ir para Recortar).
+        if flags.isEmpty, model.tool == .measure, e.charactersIgnoringModifiers?.lowercased() == "c" {
+            if let c = model.cursor, let rgb = model.color(at: c) {
+                let hex = Measure.hex(r: rgb.0, g: rgb.1, b: rgb.2)
+                NSPasteboard.general.clearContents(); NSPasteboard.general.setString(hex, forType: .string)
+                Toast.show("Cor copiada: \(hex)", symbol: "eyedropper")
+            } else { NSSound.beep() }
+            return
+        }
         if flags.isEmpty, let c = e.charactersIgnoringModifiers?.lowercased().first, let t = Tool.allCases.first(where: { $0.key == c }) {
             model.tool = t; return
         }

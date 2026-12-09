@@ -9,7 +9,7 @@ import SwiftUI
 @MainActor
 public final class AppController {
     /// Até que onda o app funciona: ações e modos de ondas futuras aparecem desabilitados.
-    public nonisolated static let currentWave = 5
+    public nonisolated static let currentWave = 9
 
     public let prefs = Preferences()
     public let permissions = Permissions()
@@ -25,10 +25,12 @@ public final class AppController {
     private var curtainForCapture = false
     let pins = PinController()
     private(set) lazy var scroll = ScrollCaptureController(capture: capture, prefs: prefs)
+    private(set) lazy var translator = TranslateController(capture: capture, prefs: prefs)
     private(set) lazy var recording = RecordingController(capture: capture, prefs: prefs)
     private let mediaPreview = MediaPreviewController()
     private var editors: [EditorWindowController] = []
     private var studios: [StudioWindowController] = []
+    private var combines: [CombineWindowController] = []
     /// Liga a captura (arquivo salvo) ao item do histórico, para o editor atualizar os dois.
     private var historyIDs: [URL: UUID] = [:]
 
@@ -81,6 +83,8 @@ public final class AppController {
         recording.onFinish = { [weak self] in self?.hideCurtainAfterCapture() }
         recording.onChange = { [weak self] in self?.onRecordingChange() }
         overlay.onScrolling = { [weak self] rect, display, app in self?.scroll.start(rect: rect, display: display, app: app) }
+        overlay.onTranslate = { [weak self] image, rect, display, _ in self?.translator.start(image: image, rect: rect, display: display) }
+        translator.onPin = { [weak self] img, scale, rect in self?.pins.pin(image: img, scale: scale, at: rect) }
         pins.onAnnotate = { [weak self] img, scale in self?.openEditor(image: img, scale: scale, title: "Pin", url: nil, historyID: nil) }
         KeyboardShortcuts.onKeyUp(for: .togglePins) { [weak self] in self?.pins.toggleAll() }
         history.prune(retentionDays: prefs.historyRetentionDays)
@@ -103,6 +107,7 @@ public final class AppController {
         case .history: showHistory()
         case .scrolling: withCurtain { self.overlay.open(mode: .scrolling, hud: false) }
         case .text: overlay.open(mode: .text, hud: false)
+        case .translate: overlay.open(mode: .translate, hud: false)
         case .recordScreen, .recordGIF:
             // ⌘⇧2 de novo para a gravação.
             if recording.state.isActive { recording.stop(); return }
@@ -132,7 +137,8 @@ public final class AppController {
             w.styleMask.insert(.resizable)
             w.styleMask.insert(.miniaturizable)
             w.minSize = CGSize(width: 900, height: 560)
-            w.contentView = NSHostingView(rootView: HistoryView(store: history, prefs: prefs, onOpenItem: { [weak self] i in self?.openFromHistory(i) }))
+            w.contentView = NSHostingView(rootView: HistoryView(store: history, prefs: prefs, onOpenItem: { [weak self] i in self?.openFromHistory(i) },
+                                                          onCombine: { [weak self] in self?.openCombine($0) }))
             w.setFrameAutosaveName("History")
             historyWindow = w
             observeClose(w)
@@ -269,8 +275,30 @@ public final class AppController {
 
     public func updateActivationPolicy() {
         let windowOpen = [settingsWindow, onboardingWindow, historyWindow].contains { $0?.isVisible == true } || editors.contains { $0.window.isVisible } || mediaPreview.openCount > 0
-            || studios.contains { $0.window.isVisible }
+            || studios.contains { $0.window.isVisible } || combines.contains { $0.window.isVisible }
         NSApp.setActivationPolicy(prefs.showDockIcon || windowOpen ? .regular : .accessory)
+    }
+
+    /// Combinar capturas (tela 15). Salvar entrega como captura nova e abre no editor.
+    func openCombine(_ list: [HistoryItem]) {
+        let items: [CombineModel.Item] = list.compactMap { i in
+            guard let src = CGImageSourceCreateWithURL(history.fileURL(i) as CFURL, nil),
+                  let img = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return nil }
+            return CombineModel.Item(name: i.app ?? i.name, image: img)
+        }
+        guard items.count >= 2 else { NSSound.beep(); return }
+        let c = CombineWindowController(model: CombineModel(items: items, scale: 2))
+        c.onSave = { [weak self] img, scale in
+            guard let self else { return }
+            self.capture.deliver(img, app: nil, mode: "Combinado", scale: scale)
+            if let url = self.capture.recents.first?.url { self.openEditor(url: url, historyID: self.historyIDs[url], scale: scale) }
+        }
+        c.onClose = { [weak self, weak c] in
+            self?.combines.removeAll { $0 === c }
+            DispatchQueue.main.async { self?.updateActivationPolicy() }
+        }
+        combines.append(c)
+        present(c.window)
     }
 
     private func present(_ w: NSWindow) {

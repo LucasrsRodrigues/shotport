@@ -8,6 +8,8 @@ struct HistoryView: View {
     let prefs: Preferences
     /// Imagens abrem no editor; vídeo e GIF no app padrão.
     var onOpenItem: (HistoryItem) -> Void = { _ in }
+    /// Combinar (tela 15): duas ou mais imagens selecionadas, na ordem em que aparecem.
+    var onCombine: ([HistoryItem]) -> Void = { _ in }
     private func onOpen(_ i: HistoryItem) { onOpenItem(i) }
     @State var filter: HistoryFilter = .all
     @State private var query = ""
@@ -96,6 +98,12 @@ struct HistoryView: View {
                 .padding(.horizontal, 8).frame(width: 260, height: 26)
                 .background(DS.Fill.control, in: RoundedRectangle(cornerRadius: DS.Radius.r6))
                 Spacer()
+                if selectedImages.count >= 2 {
+                    Button { combineSelected() } label: { Label("Combinar \(selectedImages.count)", systemImage: "square.split.2x1") }
+                        .buttonStyle(DSButtonStyle(.secondary))
+                        .help("Combinar as capturas selecionadas (⌘J)")
+                        .transition(.opacity)
+                }
                 Image(systemName: "square.grid.2x2").foregroundStyle(DS.Label.secondary)
             }
             .padding(.horizontal, 24).padding(.top, 14).padding(.bottom, 10)
@@ -118,6 +126,10 @@ struct HistoryView: View {
             }
         }
         .onKeyPress(.delete) { deleteSelected(); return .handled }
+        .onKeyPress(keys: ["j"]) { press in
+            guard press.modifiers.contains(.command) else { return .ignored }
+            combineSelected(); return .handled
+        }
         .onKeyPress(.space) {
             let urls = store.items.filter { selection.contains($0.id) }.map { store.fileURL($0) }
             if !urls.isEmpty { QuickLook.shared.toggle(urls) }
@@ -151,11 +163,30 @@ struct HistoryView: View {
                         pin: { store.togglePin(i.id) }),
                     fileURL: store.fileURL(i))
             .onTapGesture(count: 2) { onOpen(i) }
+            .contextMenu {
+                if selectedImages.count >= 2, selection.contains(i.id) {
+                    Button("Combinar \(selectedImages.count) capturas") { combineSelected() }
+                } else if i.kind == .image {
+                    Text("Selecione 2 ou mais com ⌘ clique para combinar")
+                }
+            }
             .simultaneousGesture(TapGesture().onEnded {
                 if NSEvent.modifierFlags.contains(.command) {
                     if selection.contains(i.id) { selection.remove(i.id) } else { selection.insert(i.id) }
                 } else { selection = [i.id] }
             })
+    }
+
+    /// Imagens selecionadas na ordem do histórico (as mais antigas primeiro, como foram capturadas).
+    private var selectedImages: [HistoryItem] {
+        store.items.filter { selection.contains($0.id) && $0.kind == .image }.sorted { $0.date < $1.date }
+    }
+
+    private func combineSelected() {
+        let list = selectedImages
+        guard list.count >= 2 else { NSSound.beep(); return }
+        onCombine(Array(list.prefix(12)))
+        if list.count > 12 { Toast.show("Combinando as 12 primeiras", symbol: "info.circle.fill", style: .info) }
     }
 
     private func deleteSelected() {

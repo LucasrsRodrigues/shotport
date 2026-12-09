@@ -22,6 +22,9 @@ public enum SnapshotSupport {
         case states = "13-estados"
         case recording = "08-gravando"
         case studio = "09-studio"
+        case translate = "14-traducao"
+        case combine = "15-combinar"
+        case measure = "16-medir"
     }
 
     public static func window(_ scene: Scene, dark: Bool) -> NSWindow {
@@ -63,6 +66,19 @@ public enum SnapshotSupport {
             view = AnyView(StudioView(model: m, stillPreview: still)); size = CGSize(width: 1320, height: 830)
         case .states:
             view = AnyView(StatesScene()); size = CGSize(width: 760, height: 460)
+        case .translate:
+            view = AnyView(TranslateScene()); size = CGSize(width: 1440, height: 900)
+        case .combine:
+            view = AnyView(CombineView(model: FakeDesktop.combineModel(), onSave: {})); size = CGSize(width: 1240, height: 780)
+        case .measure:
+            let m = FakeDesktop.editorModel(background: false)
+            m.markup.annotations = []; m.selectedID = nil
+            m.tool = .measure; m.showRulers = true
+            m.guidesY = [422]
+            m.measure = CGRect(x: 906, y: 486, width: 496, height: 192)
+            m.optionHeld = true
+            m.cursor = CGPoint(x: 1530, y: 760)
+            view = AnyView(EditorView(model: m, actions: EditorActions())); size = CGSize(width: 1240, height: 780)
         case .menuIcon:
             view = AnyView(HStack(spacing: 24) {
                 Image(nsImage: DesignSystemIcon.menu).resizable().frame(width: 36, height: 36)

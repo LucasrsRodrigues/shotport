@@ -16,23 +16,30 @@ public final class ScrollSession {
 
     public let method: ScrollOffset.Method
     public let maxHeight: Int
+    /// `.horizontal`: os quadros entram transpostos; `image` sai na orientação original.
+    public let axis: ScrollAxis
     public private(set) var stats = Stats()
     public private(set) var fixed: FixedRegions?
 
     private let stitcher = ScrollStitcher()
     private var last: CGImage?
 
-    public init(method: ScrollOffset.Method = .auto, maxHeight: Int = 30_000) {
+    public init(method: ScrollOffset.Method = .auto, maxHeight: Int = 30_000, axis: ScrollAxis = .vertical) {
         self.method = method
         self.maxHeight = maxHeight
+        self.axis = axis
     }
 
-    public var image: CGImage? { stitcher.mergedImage }
+    public var image: CGImage? {
+        guard let merged = stitcher.mergedImage else { return nil }
+        return axis == .horizontal ? Transpose.image(merged) : merged
+    }
     public var height: Int { stitcher.totalHeight }
     public var isFull: Bool { stitcher.totalHeight >= maxHeight }
 
     @discardableResult
-    public func add(_ frame: CGImage) -> StitchResult {
+    public func add(_ input: CGImage) -> StitchResult {
+        guard let frame = axis == .horizontal ? Transpose.image(input) : input else { return .alignmentFailed }
         stats.frames += 1
         guard let last else {
             stitcher.setInitialFrame(frame)

@@ -51,7 +51,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
             if !mi.isEnabled { mi.toolTip = "Chega na Onda \(a.wave)" }
             menu.addItem(mi)
         }
-        [.area, .window, .fullscreen, .scrolling, .timer, .text].forEach(add)
+        [.area, .window, .fullscreen, .scrolling, .timer, .text, .translate].forEach(add)
         menu.addItem(.separator())
         [.recordScreen, .recordGIF].forEach(add)
         menu.addItem(.separator())

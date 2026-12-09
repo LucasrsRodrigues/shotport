@@ -3,7 +3,7 @@ import KeyboardShortcuts
 
 /// Ações do menu da barra (tela 01) com atalho global configurável (Ajustes › Atalhos).
 public enum CaptureAction: String, CaseIterable, Sendable {
-    case area, window, fullscreen, scrolling, timer, text, recordScreen, recordGIF, allInOne, history
+    case area, window, fullscreen, scrolling, timer, text, translate, recordScreen, recordGIF, allInOne, history
 
     public var title: String {
         switch self {
@@ -13,6 +13,7 @@ public enum CaptureAction: String, CaseIterable, Sendable {
         case .scrolling: "Rolagem"
         case .timer: "Timer (5 s)"
         case .text: "Capturar texto"
+        case .translate: "Traduzir área"
         case .recordScreen: "Gravar tela"
         case .recordGIF: "Gravar GIF"
         case .allInOne: "Abrir All-in-One"
@@ -29,6 +30,7 @@ public enum CaptureAction: String, CaseIterable, Sendable {
         case .scrolling: "arrow.up.and.down.text.horizontal"
         case .timer: "timer"
         case .text: "text.viewfinder"
+        case .translate: "translate"
         case .recordScreen: "record.circle"
         case .recordGIF: "film"
         case .allInOne: "viewfinder"
@@ -43,6 +45,7 @@ public enum CaptureAction: String, CaseIterable, Sendable {
         case .area, .window, .timer, .allInOne, .history: 2
         case .scrolling, .text: 4
         case .recordScreen, .recordGIF: 5
+        case .translate: 9
         }
     }
 
@@ -57,6 +60,8 @@ extension KeyboardShortcuts.Name {
     static let scrolling = Self("scrolling", default: .init(.six, modifiers: [.command, .shift]))
     static let timer = Self("timer")
     static let text = Self("text", default: .init(.o, modifiers: [.command, .shift]))
+    /// ⌘⇧T seria o "reabrir aba" dos navegadores; ⌘⇧7 segue a fileira de números.
+    static let translate = Self("translate", default: .init(.seven, modifiers: [.command, .shift]))
     static let recordScreen = Self("recordScreen", default: .init(.two, modifiers: [.command, .shift]))
     static let recordGIF = Self("recordGIF", default: .init(.two, modifiers: [.command, .shift, .option]))
     static let allInOne = Self("allInOne", default: .init(.five, modifiers: [.command, .shift]))
@@ -74,6 +79,7 @@ extension KeyboardShortcuts.Name {
         case .scrolling: .scrolling
         case .timer: .timer
         case .text: .text
+        case .translate: .translate
         case .recordScreen: .recordScreen
         case .recordGIF: .recordGIF
         case .allInOne: .allInOne

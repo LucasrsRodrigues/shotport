@@ -209,7 +209,7 @@ struct SettingsView: View {
                 .padding(12).frame(maxWidth: .infinity, alignment: .leading)
                 .background(DS.accentSoft, in: RoundedRectangle(cornerRadius: DS.Radius.r10))
             }
-            FormGroup("Captura") { rows([.area, .window, .fullscreen, .scrolling, .timer, .text]) }
+            FormGroup("Captura") { rows([.area, .window, .fullscreen, .scrolling, .timer, .text, .translate]) }
             FormGroup("Gravação") { rows([.recordScreen, .recordGIF]) }
             FormGroup("Outros") { rows([.allInOne, .history]) }
         }

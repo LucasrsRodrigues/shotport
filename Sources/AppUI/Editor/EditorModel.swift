@@ -39,6 +39,39 @@ final class EditorModel {
     var editingTextID: UUID?
     var cropDraft: CGRect? { didSet { redraw() } }
     var zoomPercent = 100
+    // Medidas (tela 16): só consulta, fora do undo, do projeto e da imagem salva.
+    var measure: CGRect? { didSet { redraw() } }
+    var showRulers = false { didSet { redraw() } }
+    var guidesX: [CGFloat] = [] { didSet { redraw() } }
+    var guidesY: [CGFloat] = [] { didSet { redraw() } }
+    var measureUnit: Measure.Unit = Measure.Unit(rawValue: UserDefaults.standard.string(forKey: "measureUnit") ?? "") ?? .px {
+        didSet { UserDefaults.standard.set(measureUnit.rawValue, forKey: "measureUnit"); redraw() }
+    }
+    @ObservationIgnored var optionHeld = false { didSet { if optionHeld != oldValue { redraw() } } }
+    /// Pixel sob o cursor (para a lupa), em coordenadas da imagem.
+    @ObservationIgnored var cursor: CGPoint?
+    @ObservationIgnored private lazy var rgba: [UInt8] = {
+        let w = image.width, h = image.height
+        var b = [UInt8](repeating: 0, count: w * h * 4)
+        let ctx = CGContext(data: &b, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        ctx?.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        return b
+    }()
+
+    /// Cor do pixel (x, y), com y para baixo; nil fora da imagem.
+    func color(at p: CGPoint) -> (Int, Int, Int)? {
+        let x = Int(p.x.rounded(.down)), y = Int(p.y.rounded(.down))
+        guard x >= 0, y >= 0, x < image.width, y < image.height else { return nil }
+        let i = (y * image.width + x) * 4
+        return (Int(rgba[i]), Int(rgba[i + 1]), Int(rgba[i + 2]))
+    }
+
+    var distances: Measure.Distances? {
+        measure.map { Measure.distances($0, in: imageSize, guidesX: guidesX, guidesY: guidesY) }
+    }
+
+    func measureText(_ px: CGFloat) -> String { Measure.format(px, unit: measureUnit, scale: markup.scale) + " " + measureUnit.rawValue }
     var styles: [Tool: ToolStyle]
     var title: String
     var fileURL: URL?
@@ -202,6 +235,7 @@ final class EditorModel {
 
     private func toolChanged(from old: Tool) {
         if old == .crop { cropDraft = nil }
+        if old == .measure { measure = nil; cursor = nil }
         if tool == .crop { cropDraft = markup.crop ?? CGRect(origin: .zero, size: imageSize) }
         if tool == .background, markup.background == nil { setBackground(Self.lastBackground ?? Background.presets[1]) }
         if tool != .select { selectedID = nil }
